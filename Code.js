@@ -1,9 +1,9 @@
 /**
- * Sequins ✨ — Code.js    v0.4.225 — 2026-11-24    (pairs with Index.html v0.5.293)
+ * Sequins ✨ — Code.js    v0.4.226 — 2026-11-30    (pairs with Index.html v0.5.294)
  * Full history: git log. This header carries the LATEST change only.
  *
- * v0.4.225 No server change. Paired with Index.html v0.5.293, weekly steps in
- *          the decay grid.
+ * v0.4.226 The nightly snapshot read nothing for six nights: its reader has an
+ *          isAdmin gate and a trigger has no user. Split, and the audit says so.
  */
 
 // ─── SHEET IDs ────────────────────────────────────────────────────────────────
@@ -1129,7 +1129,13 @@ function nonAssemblySkus_() {
 function fetchForecastWeekData(weekLabel) {
   const user = getCurrentUser();
   if (!user.isAdmin) throw new Error('Not authorized');
+  return forecastWeekData_(weekLabel);
+}
 
+// Ungated. Reads the Compiled Forecast and nothing else, writes nothing, and
+// exists so a trigger can reach it. Everything that reaches it from outside
+// still carries its own check.
+function forecastWeekData_(weekLabel) {
   const ss    = SpreadsheetApp.openById(FORECAST_SHEET_ID);
   const sheet = ss.getSheetByName(FORECAST_TAB);
   if (!sheet) throw new Error('Tab "' + FORECAST_TAB + '" not found');
@@ -2122,13 +2128,14 @@ function snapshotForecastIfDue_() {
 
   try {
     const weeks = fetchForecastWeeks().slice(0, FORECAST_SNAP_WEEKS);
-    let saved = 0, skippedActual = 0, unchanged = 0;
+    let saved = 0, skippedActual = 0, unchanged = 0, failed = 0, seen = 0;
     weeks.forEach(function(w) {
       let data;
-      try { data = fetchForecastWeekData(w.label); }
-      catch (e) { Logger.log('snapshot: ' + w.label + ' unreadable: ' + e.message); return; }
+      try { data = forecastWeekData_(w.label); }
+      catch (e) { failed++; Logger.log('snapshot: ' + w.label + ' unreadable: ' + e.message); return; }
       const weekData = getDemandWeek_(w.label);
       Object.keys(data.skuData || {}).forEach(function(day) {
+        seen++;
         const skus = data.skuData[day] || {};
         const existing = weekData[day];
         // The same two guards the manual publish carries. An actual is the
@@ -2144,11 +2151,17 @@ function snapshotForecastIfDue_() {
         saved++;
       });
     });
-    Logger.log('snapshotForecastIfDue_: ' + weeks.length + ' week(s), ' + saved + ' day(s) revised, ' +
-               unchanged + ' unchanged, ' + skippedActual + ' already actual');
-    writeAuditLog_('nightly snapshot', 'forecast_snapshot', '', '',
-      weeks.length + ' weeks, ' + saved + ' revised, ' + unchanged + ' unchanged');
-    return { ran: true, weeks: weeks.length, saved: saved, unchanged: unchanged };
+    // seen is the honest one. Zero days examined means the run accomplished
+    // nothing whatever the other counters say, so it leads and it is loud.
+    const line = (seen === 0)
+      ? ('NOTHING READ \u2014 ' + weeks.length + ' weeks, ' + failed + ' unreadable')
+      : (weeks.length + ' weeks, ' + seen + ' days read, ' + saved + ' revised, ' +
+         unchanged + ' unchanged, ' + skippedActual + ' already actual' +
+         (failed ? (', ' + failed + ' unreadable') : ''));
+    Logger.log('snapshotForecastIfDue_: ' + line);
+    writeAuditLog_('nightly snapshot', 'forecast_snapshot', '', '', line);
+    return { ran: true, weeks: weeks.length, seen: seen, saved: saved,
+             unchanged: unchanged, skippedActual: skippedActual, failed: failed };
   } catch (e) {
     Logger.log('snapshotForecastIfDue_ failed: ' + e.message);
     return { ran: false, error: e.message };
