@@ -1,9 +1,9 @@
 /**
- * Sequins ✨ — Code.js    v0.4.226 — 2026-11-30    (pairs with Index.html v0.5.294)
+ * Sequins ✨ — Code.js    v0.4.227 — 2026-12-01    (pairs with Index.html v0.5.295)
  * Full history: git log. This header carries the LATEST change only.
  *
- * v0.4.226 The nightly snapshot read nothing for six nights: its reader has an
- *          isAdmin gate and a trigger has no user. Split, and the audit says so.
+ * v0.4.227 The nightly snapshot also records Compiled's retail and non-retail
+ *          split per day, so the 4% over-forecast can be attributed later.
  */
 
 // ─── SHEET IDs ────────────────────────────────────────────────────────────────
@@ -2108,6 +2108,93 @@ const FORECAST_SNAP_KEY  = 'sequins_forecast_snapshot';
 const FORECAST_SNAP_HOUR = 20;      // 8pm, Cori 2026-11-24
 const FORECAST_SNAP_WEEKS = 12;     // enough runway to feed the 56-day horizon
 
+// ─── CHANNEL SNAPSHOT ────────────────────────────────────────────
+// Compiled runs about 4% above the orders that arrive, worst on the smallest
+// days. Retail is 13-16% of a week and swings 9.7% to 30.4% inside one, while
+// fridge moves smoothly, so retail is the obvious suspect. Nobody can check it:
+// the channel tabs hold only the forward window, so there is no history of what
+// Compiled said about a day, by channel, before that day arrived.
+//
+// This makes that history. It is purely additive: it reads the Summary tab that
+// is already open for the demand snapshot and appends a few rows a night.
+//
+// Rows are found by their LABEL in column C, never by row number. This workbook
+// has 38 tabs and is edited by several people, and a hardcoded row 7 becomes
+// the wrong row the first time somebody inserts one above it.
+const CHANNEL_SNAP_TAB  = 'Forecast Channels';
+const CHANNEL_SNAP_DAYS = 56;      // eight weeks forward, which covers every horizon
+const CHANNEL_LABELS = {
+  total:  'Total Units',
+  exCpg:  'Total Units- Excl CPG & Drinks',
+  retail: 'Retail Volume Units'
+};
+
+function snapshotChannels_() {
+  const sheet = SpreadsheetApp.openById(FORECAST_SHEET_ID).getSheetByName(FORECAST_TAB);
+  if (!sheet) throw new Error('Tab "' + FORECAST_TAB + '" not found in Compiled Forecast');
+  const lastCol = sheet.getLastColumn();
+  const grid = sheet.getRange(1, 1, 12, lastCol).getValues();
+  const disp = sheet.getRange(1, 1, 12, lastCol).getDisplayValues();
+  const tz = Session.getScriptTimeZone();
+
+  // The date row is whichever of the top rows actually carries dates, not a
+  // row number taken on faith.
+  let dateRow = -1, best = 0;
+  for (let r = 0; r < 12; r++) {
+    let n = 0;
+    for (let col = 0; col < lastCol; col++) if (grid[r][col] instanceof Date) n++;
+    if (n > best) { best = n; dateRow = r; }
+  }
+  if (dateRow < 0) throw new Error('No date row found on ' + FORECAST_TAB);
+
+  const rowOf = {};
+  Object.keys(CHANNEL_LABELS).forEach(function(k) {
+    const want = CHANNEL_LABELS[k].toLowerCase();
+    for (let r = 0; r < 12; r++) {
+      for (let col = 0; col < Math.min(6, lastCol); col++) {
+        if (String(grid[r][col] || '').trim().toLowerCase() === want) { rowOf[k] = r; return; }
+      }
+    }
+  });
+  const missing = Object.keys(CHANNEL_LABELS).filter(function(k) { return rowOf[k] === undefined; });
+  if (missing.length) throw new Error('Summary rows not found by label: ' + missing.join(', '));
+
+  const today = new Date(); today.setHours(0,0,0,0);
+  const horizon = new Date(today.getTime() + CHANNEL_SNAP_DAYS * 86400000);
+  const stamp = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd HH:mm:ss');
+  const num = function(r, col) {
+    const v = String(disp[r][col] || '').replace(/[,$\s]/g, '');
+    const n = parseFloat(v);
+    return isFinite(n) ? Math.round(n) : null;
+  };
+
+  const out = [];
+  for (let col = 0; col < lastCol; col++) {
+    const d = grid[dateRow][col];
+    if (!(d instanceof Date) || isNaN(d.getTime())) continue;
+    if (d < today || d > horizon) continue;
+    const total = num(rowOf.total, col);
+    const retail = num(rowOf.retail, col);
+    // A dark day reads '-' and comes back null. Recording it as zero would
+    // make a closure look like a forecast of nothing.
+    if (total === null) continue;
+    out.push([stamp, Utilities.formatDate(d, tz, 'yyyy-MM-dd'), total,
+              num(rowOf.exCpg, col), retail,
+              (retail === null ? null : total - retail)]);
+  }
+  if (!out.length) return { rows: 0 };
+
+  const ss = SpreadsheetApp.openById(PLAN_ARCHIVE_SHEET_ID);
+  let tab = ss.getSheetByName(CHANNEL_SNAP_TAB);
+  if (!tab) {
+    tab = ss.insertSheet(CHANNEL_SNAP_TAB);
+    tab.appendRow(['SnapshotAt','Date','TotalUnits','TotalExclCpgDrinks','RetailUnits','NonRetailUnits']);
+    tab.getRange(2, 2, tab.getMaxRows() - 1, 1).setNumberFormat('@');
+  }
+  tab.getRange(tab.getLastRow() + 1, 1, out.length, 6).setValues(out);
+  return { rows: out.length };
+}
+
 function snapshotForecastIfDue_() {
   const props = PropertiesService.getScriptProperties();
   const tz    = Session.getScriptTimeZone();
@@ -2158,10 +2245,17 @@ function snapshotForecastIfDue_() {
       : (weeks.length + ' weeks, ' + seen + ' days read, ' + saved + ' revised, ' +
          unchanged + ' unchanged, ' + skippedActual + ' already actual' +
          (failed ? (', ' + failed + ' unreadable') : ''));
-    Logger.log('snapshotForecastIfDue_: ' + line);
-    writeAuditLog_('nightly snapshot', 'forecast_snapshot', '', '', line);
+    // Separate try: the channel capture is new and additive, and must never be
+    // the reason the demand snapshot is reported as failed.
+    let chRows = 0, chErr = '';
+    try { chRows = (snapshotChannels_() || {}).rows || 0; }
+    catch (e) { chErr = e.message; Logger.log('snapshotChannels_ failed: ' + e.message); }
+    const full = line + ' | channels: ' + (chErr ? ('FAILED, ' + chErr) : (chRows + ' day(s)'));
+    Logger.log('snapshotForecastIfDue_: ' + full);
+    writeAuditLog_('nightly snapshot', 'forecast_snapshot', '', '', full);
     return { ran: true, weeks: weeks.length, seen: seen, saved: saved,
-             unchanged: unchanged, skippedActual: skippedActual, failed: failed };
+             unchanged: unchanged, skippedActual: skippedActual, failed: failed,
+             channelRows: chRows };
   } catch (e) {
     Logger.log('snapshotForecastIfDue_ failed: ' + e.message);
     return { ran: false, error: e.message };
