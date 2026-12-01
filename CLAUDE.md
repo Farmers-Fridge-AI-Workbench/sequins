@@ -325,19 +325,53 @@ do not parse.
   One push can supersede another; Demands 2025 actual still outranks a
   push. Skip requires matching quantity AND mode AND source.
 
-## Forecast accuracy: settled 2026-11-24
+## Forecast accuracy: settled 2026-11-24, cause found 2026-12-01
 
 Admin > Forecast Accuracy. Built because Samad said Compiled was off against
-actuals, worst at weekends. Measured over 108 days: weekends are the better
-half, and **Friday is the problem**, roughly double any other day. Every
-weekday misses in the same direction, Compiled high against the plan, never
-low. Nobody has explained the one-sidedness yet; it is worth asking Demand
-Planning rather than guessing.
+actuals, worst at weekends. Weekends turned out to be the better half. Friday
+read worst, and that turned out to be a proxy: **the error tracks how SMALL the
+day is, not which day it is** (r = 0.670 over 90 days). Friday is simply the
+smallest day of the week.
 
-- **"Actual" means the plan we committed to build, not what the floor built.**
-  It is the demand pushed from the Planner. `Run Sheet Actuals` is still empty,
-  so nothing here measures production. The screen says so and it must keep
-  saying so, because the two get conflated the moment the label gets shortened.
+```
+  orders 22,836 to 31,841   median error  -12.2%
+  orders 32,038 to 38,263   median error   -3.7%
+  orders 38,319 to 42,042   median error   -2.8%
+  orders 42,044 to 48,916   median error   +0.1%
+```
+
+**What causes it, decomposed over 11 complete weeks:**
+
+- **The level is about 4% high.** Ten weeks out of eleven, orders came in under
+  Compiled. 2.97m forecast units against 2.84m ordered, -4.3%.
+- **The week is more peaked than Compiled thinks.** Compiled gives Friday 12.5%
+  of the week and orders arrive at 11.3%; Monday 15.9% against 16.8%. It
+  flattens the curve.
+- These compound on the small days. Friday takes the 4.3% level miss plus a 1.2
+  point share miss on an 11.3% base, which is the -12.2% measured. Monday takes
+  the same level miss but the share error runs the other way and cancels it.
+
+**Ruled out, with numbers. Do not reopen these without new evidence:**
+
+- **Assembly shorts.** The Fulfillment Shorts log (see below) totals 0.21% of
+  plan across 69 days. Friday has the FEWEST shorts of any day and the worst
+  forecast gap; Tuesday has the most and is the one day Compiled runs low.
+  Correlation with the forecast gap: +0.24 same day (wrong sign, and the
+  forecast was set a fortnight before anyone knew), -0.10 lagged a week.
+- **Assembly missing its number.** Per-SKU plan against the Data Drop's Units
+  Produced: median +0.26% over 3,679 SKU-days. 2.0% of SKU-days short by 5% or
+  more, 5.3% OVER by 5% or more. The floor builds the plan.
+- **Allocation netting off inventory.** Cori, 2026-12-01: the Planner calculates
+  off demands, not inventory.
+
+- **"Actual" means the CMS orders, and the chain is verified.** Demands 2025
+  `Actual Demands` (Cori pastes CMS in weekly) to the Planner's `CMS Input` to
+  `Assembly Summary` to the Sequins push. Checked to the unit on 2026-11-20:
+  Actual Demands came to 22,944 across 48 lines, less LACOLOMBE_TRIPLE_DRAFT
+  leaves 22,836 across 47, which is exactly what Sequins stored. So this screen
+  measures forecast against real orders, which is the thing Demand Planning is
+  actually judged on. It is still NOT a measure of production: `Run Sheet
+  Actuals` is empty and the Data Drop is where units produced live.
 - **Nothing new is captured.** Every day already keeps its last saves in the
   Demand Store `History` column, slimmed to mode, date, SKU count, total units
   and when. A day that reached an actual carries its own forecast trail.
@@ -382,6 +416,40 @@ SKU Library.
 - History records **revisions, not repeats**, and the cap is `DEMAND_HISTORY_MAX`
   (24, was 5). A nightly re-save of an unchanged day used to push an identical
   entry, which would have buried real revisions under cron firings.
+- It fired six nights (11/24 to 11/29) and read **nothing**, because
+  `fetchForecastWeekData` opens with an isAdmin gate and a trigger has no active
+  user. Reader split into `forecastWeekData_`, same shape as
+  `saveFinishByInternal_`. The audit line now counts days actually READ and says
+  NOTHING READ when that is zero, because "0 revised, 0 unchanged" read as a
+  quiet night and was total failure.
+
+**Channel snapshot, `snapshotChannels_`, added 2026-12-01:**
+
+Retail is 13 to 16% of a week and swings 9.7% to 30.4% inside one, while fridge
+moves smoothly, so retail is the obvious suspect for a 4% level bias. It cannot
+be checked yet: Compiled's channel tabs hold only the forward window, and
+Demands 2025 totals fridge and retail into one number per SKU.
+
+- Rides the same nightly pass and appends the next 8 weeks to a `Forecast
+  Channels` tab in the archive: date, total, total excluding CPG and drinks,
+  retail, non-retail.
+- Summary rows are found by their **label** in column C, never a row number.
+  That workbook has 38 tabs and several editors, and a hardcoded row keeps
+  writing plausible numbers from the wrong place. The date row is found the
+  same way.
+- A dark day reads `-` and is skipped, never written as zero.
+- Its own try/catch, so a failure here cannot make the demand snapshot report
+  failure.
+- **Revisit around mid-January 2027.** Six weeks of this says whether the 4%
+  sits in retail or fridge. Nothing surfaces it on its own, so it needs asking
+  for.
+
+**Fulfillment Shorts** lives in `1OiyV1L5cOvl4tTquCroOPRxxYuaZznB2BWl9vMOkQ-k`,
+tab `Assembly Report database (Fulfillment Shorts)`, and is named in Lettuce
+Ledger's config as `SHORTS_FILE_ID`. It is hand-entered through a Google Form
+and carries what they ran out of. Biggest single cause by a distance is the
+**Rosemary Steak sub-assembly**, 1,141 units short over the quarter, more than
+the next two combined. Separate problem from forecasting, still a real one.
 
 ## Storage — hard ceiling
 
