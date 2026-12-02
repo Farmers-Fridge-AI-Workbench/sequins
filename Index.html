@@ -1,9 +1,9 @@
 <!--
-  Sequins ✨ — Index.html    v0.5.301 — 2026-12-02    (pairs with Code.js v0.4.233)
+  Sequins ✨ — Index.html    v0.5.302 — 2026-12-02    (pairs with Code.js v0.4.234)
   Full history: git log. This header carries the LATEST change only.
 
-  v0.5.301 The day detail says WHY a SKU could not run, instead of only how
-           many could not.
+  v0.5.302 A SKU pinned to lines that are not running says so, and names them,
+           instead of 'no eligible admissible lines'.
 -->
 <!DOCTYPE html>
 <html lang="en">
@@ -2069,7 +2069,7 @@ function runSequencer(ctx){
       if(!placer(job,cids)){
         var reasons=[];
         cids.forEach(function(lid){var ls=lineState[lid];if(!ls)return;if(ls.slots.length>=SLOT_CAP)reasons.push(lid+' slot cap');else if(!fcChainOk_(job,ls))reasons.push(lid+' would break the allergen chain (it already carries a food-contact SKU whose allergens this one neither contains nor is contained by, so no run order is legal)');else if(!fits(ls,lid,job))reasons.push(lid+(capActive&&isDayLine_(lineTypeById[lid])?' cannot take it without passing the '+fmtClock(CAP_MIN)+' cap':' runtime full'));});
-        job.unplacedReason=reasons.length?reasons.slice(0,2).join(', '):(job.forcedLine?'seed line '+job.forcedLine+' not available':job.admissibleLines?'no eligible admissible lines':'no eligible lines (capability filter)');
+        job.unplacedReason=reasons.length?reasons.slice(0,2).join(', '):(job.forcedLine?'seed line '+job.forcedLine+' not available':job.admissibleLines?('pinned to '+job.admissibleLines.join('/')+' in the SKU Library, and none of those lines are in this run'):'no eligible lines (capability filter)');
       }
     });
   });
@@ -4436,7 +4436,7 @@ function migrateLineCaps(){
 // The version stamp had drifted six versions behind (v0.5.111 while the file
 // header said v0.5.117) because it was a hand-typed string in the markup. It
 // now comes from APP_VERSION, one place, updated with the header.
-var APP_VERSION='v0.5.301';
+var APP_VERSION='v0.5.302';
 function renderLegend(){
   var v=document.getElementById('legendVersion');
   if(v)v.textContent='Index '+APP_VERSION;
