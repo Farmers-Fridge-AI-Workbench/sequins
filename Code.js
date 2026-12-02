@@ -1,9 +1,9 @@
 /**
- * Sequins ✨ — Code.js    v0.4.234 — 2026-12-02    (pairs with Index.html v0.5.302)
+ * Sequins ✨ — Code.js    v0.4.235 — 2026-12-02    (pairs with Index.html v0.5.303)
  * Full history: git log. This header carries the LATEST change only.
  *
- * v0.4.234 No server change. Paired with Index.html v0.5.302, which names the
- *          lines a stranded SKU is pinned to.
+ * v0.4.235 No server change. Paired with Index.html v0.5.303, the Fri-Sat line
+ *          fallback for a day with no night shift.
  */
 
 // ─── SHEET IDs ────────────────────────────────────────────────────────────────
