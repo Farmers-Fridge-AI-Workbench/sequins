@@ -1,9 +1,9 @@
 /**
- * Sequins ✨ — Code.js    v0.4.231 — 2026-12-02    (pairs with Index.html v0.5.299)
+ * Sequins ✨ — Code.js    v0.4.232 — 2026-12-02    (pairs with Index.html v0.5.300)
  * Full history: git log. This header carries the LATEST change only.
  *
- * v0.4.231 Last write wins on Forecast Plans again. The forecast must take
- *          over from a holiday stand-in the moment it updates.
+ * v0.4.232 No server change. Paired with Index.html v0.5.300, night shift Y/N
+ *          pasted with the day volumes.
  */
 
 // ─── SHEET IDs ────────────────────────────────────────────────────────────────

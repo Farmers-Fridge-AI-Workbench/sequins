@@ -1,9 +1,9 @@
 <!--
-  Sequins ✨ — Index.html    v0.5.299 — 2026-12-02    (pairs with Code.js v0.4.231)
+  Sequins ✨ — Index.html    v0.5.300 — 2026-12-02    (pairs with Code.js v0.4.232)
   Full history: git log. This header carries the LATEST change only.
 
-  v0.5.299 The send says plainly that the forecast overwrites it later, because
-           that is what it is for.
+  v0.5.300 Night shift Y/N per day, pasted with the volumes. N closes the night
+           lines; Y leaves the standing rules in charge.
 -->
 <!DOCTYPE html>
 <html lang="en">
@@ -626,13 +626,13 @@ select option{background:var(--surface2);color:var(--text);}
       <div class="card">
         <div class="card-title">Day volumes you have already decided</div>
         <div style="font-size:11px;color:var(--muted);margin-bottom:10px;line-height:1.6">
-          One line per production day: <b>date, units</b>, and optionally <b>trail mix</b>.
+          One line per production day: <b>date, units</b>, and optionally <b>night Y/N</b> and <b>trail mix</b>.
           Tab or comma separated, so it pastes straight out of a sheet. A day at 0 or left blank is dark.
           Dates can span as many weeks as you like, and the week picker below is ignored entirely.
-          Trail mix is pinned to CHOCOLATE_TRAIL_MIX and the rest of the mix is scaled to what is left,
-          which is how you move it off its usual Friday.
+          <b>N</b> closes the night lines for that day. <b>Y</b> leaves it to the engine, so the standing rules still apply and a Y on a Friday still runs no night shift.
+          Trail mix is pinned to CHOCOLATE_TRAIL_MIX and the rest scaled to what is left, which is how you move it off its usual Friday.
         </div>
-        <textarea id="hpVolText" spellcheck="false" placeholder="12/21/2026&#9;40008&#10;12/22/2026&#9;21263&#10;12/23/2026&#9;12046&#10;12/24/2026&#9;27604&#9;2500&#10;12/25/2026&#9;0"
+        <textarea id="hpVolText" spellcheck="false" placeholder="12/21/2026&#9;40008&#9;Y&#10;12/22/2026&#9;21263&#9;N&#10;12/23/2026&#9;14546&#9;N&#10;12/24/2026&#9;25104&#9;Y&#9;2500&#10;12/25/2026&#9;0&#9;N"
           style="width:100%;min-height:150px;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:8px 10px;font-family:var(--mono);font-size:11px;line-height:1.6"></textarea>
         <div class="btn-row" style="margin-top:10px">
           <button class="btn btn-teal btn-sm" id="hpVolGo" onclick="hpRunVolumes()">Sequence these days</button>
@@ -4436,7 +4436,7 @@ function migrateLineCaps(){
 // The version stamp had drifted six versions behind (v0.5.111 while the file
 // header said v0.5.117) because it was a hand-typed string in the markup. It
 // now comes from APP_VERSION, one place, updated with the header.
-var APP_VERSION='v0.5.299';
+var APP_VERSION='v0.5.300';
 function renderLegend(){
   var v=document.getElementById('legendVersion');
   if(v)v.textContent='Index '+APP_VERSION;
@@ -7237,6 +7237,16 @@ function hpLineConfig_(lateStartMin){
 // Sandbox.
 var HP_TRAIL_SKU='CHOCOLATE_TRAIL_MIX';
 
+// Night lines by capability, never by id. Same rule as everywhere else: a new
+// night line should work here without anybody remembering this function.
+function hpNightLineIds_(){
+  var cfg=(STATE.lineConfig||DEFAULT_LINE_CONFIG||{});
+  var lines=cfg.lines||cfg||[];
+  var out=[];
+  (lines.length?lines:[]).forEach(function(l){ if(l&&!isDayLine_(l))out.push(l.id); });
+  return out;
+}
+
 // Every loaded day, by its own stored date. Built from the demand store rather
 // than from the Compiled Forecast so it matches what the engine can actually
 // sequence: a date the store has no day for cannot be run at any volume.
@@ -7277,18 +7287,22 @@ function hpParseVolumes_(text){
     var clean=raw.replace(/(\d),(?=\d{3}(\D|$))/g,'$1');
     var toks=clean.split(/[\t,;]+|\s{2,}/).map(function(t){return t.trim();}).filter(function(t){return t;});
     if(toks.length===1)toks=clean.split(/\s+/);
-    var iso='',nums=[];
+    var iso='',nums=[],night=null;
     toks.forEach(function(t){
       if(!iso){var i=hpIsoFrom_(t);if(i){iso=i;return;}}
       var c=t.replace(/[,$\s]/g,'');
-      if(/^-?\d+(\.\d+)?$/.test(c))nums.push(Math.round(parseFloat(c)));
+      if(/^-?\d+(\.\d+)?$/.test(c)){nums.push(Math.round(parseFloat(c)));return;}
+      // Night shift, decided in a conversation rather than by a rule. Cori is
+      // settling these with Samad and Michael live, so the column is an answer,
+      // not an assumption to be derived.
+      if(night===null&&/^(y|yes|n|no|true|false)$/i.test(c))night=/^(y|yes|true)$/i.test(c);
     });
     // A header row has no date and no numbers. Skip it rather than complain:
     // pasting the header along with the rows is the normal thing to do.
     if(!iso&&!nums.length)return;
     if(!iso){out.push({raw:raw,err:'no date on this line'});return;}
-    if(nums.length>2){out.push({raw:raw,iso:iso,err:nums.length+' numbers on this line. Give date, units, and trail mix only.'});return;}
-    out.push({raw:raw,iso:iso,units:nums.length?nums[0]:0,trail:nums.length>1?nums[1]:0});
+    if(nums.length>2){out.push({raw:raw,iso:iso,err:nums.length+' numbers on this line. Give date, units, night Y/N, and trail mix only.'});return;}
+    out.push({raw:raw,iso:iso,units:nums.length?nums[0]:0,trail:nums.length>1?nums[1]:0,night:night});
   });
   return out;
 }
@@ -7358,7 +7372,12 @@ function hpRunVolumes(){
         if(!(r.units>0)){r.dark=true;return;}
         var pin=null;
         if(r.trail>0){pin={};pin[HP_TRAIL_SKU]=r.trail;}
-        r.run=hpRunDay_(loc.label,loc.day,r.units,state,null,pin);
+        // N closes the night lines for that day. Y is not a licence: it leaves
+        // the engine to decide, so the standing rules still apply and a Y on a
+        // Friday or Saturday still runs no night shift. Saying no is a
+        // decision; saying yes is only permission.
+        var ex=(r.night===false)?hpNightLineIds_():[];
+        r.run=hpRunDay_(loc.label,loc.day,r.units,state,null,pin,ex);
       });
       HP_VOL_ROWS=rows;
       hpRenderVolumes_(rows);
@@ -7372,7 +7391,7 @@ function hpRunVolumes(){
 function hpRenderVolumes_(rows){
   var out=document.getElementById('hpVolOut');
   var h='<table class="data-table"><thead><tr><th>Date</th><th>Day</th>'
-    +'<th style="text-align:right">Units</th><th style="text-align:right">Trail mix</th>'
+    +'<th style="text-align:right">Units</th><th style="text-align:right">Trail mix</th><th style="text-align:center">Night</th>'
     +'<th style="text-align:right">Finish</th><th style="text-align:right">Crew</th>'
     +'<th style="text-align:right">Labor hrs</th><th style="text-align:right">Unplaced</th>'
     +'<th></th></tr></thead><tbody>';
@@ -7381,13 +7400,13 @@ function hpRenderVolumes_(rows){
     i++;
     if(r.err){
       bad++;
-      h+='<tr><td colspan="9" style="color:var(--red)">'+escHtml(r.raw)+' \u2014 '+escHtml(r.err)+'</td></tr>';
+      h+='<tr><td colspan="10" style="color:var(--red)">'+escHtml(r.raw)+' \u2014 '+escHtml(r.err)+'</td></tr>';
       return;
     }
     if(r.dark){
       dark++;
       h+='<tr style="opacity:.5"><td>'+escHtml(r.iso)+'</td><td>'+escHtml(r.day||'')+'</td>'
-        +'<td colspan="7" style="color:var(--muted)">dark</td></tr>';
+        +'<td colspan="8" style="color:var(--muted)">dark</td></tr>';
       return;
     }
     var run=r.run||{};
@@ -7395,7 +7414,7 @@ function hpRenderVolumes_(rows){
       bad++;
       h+='<tr><td>'+escHtml(r.iso)+'</td><td>'+escHtml(r.day||'')+'</td>'
         +'<td style="text-align:right">'+fmtUnits(r.units)+'</td>'
-        +'<td colspan="6" style="color:var(--red)">'+escHtml(run.why||'did not run')+'</td></tr>';
+        +'<td colspan="7" style="color:var(--red)">'+escHtml(run.why||'did not run')+'</td></tr>';
       return;
     }
     totU+=r.units;
@@ -7404,13 +7423,14 @@ function hpRenderVolumes_(rows){
     h+='<tr><td>'+escHtml(r.iso)+'</td><td>'+escHtml(r.day)+'</td>'
       +'<td style="text-align:right">'+fmtUnits(r.units)+'</td>'
       +'<td style="text-align:right">'+(r.trail>0?fmtUnits(r.trail):'<span style="color:var(--muted)">\u2014</span>')+'</td>'
+      +'<td style="text-align:center">'+hpNightCell_(r,run)+'</td>'
       +'<td style="text-align:right">'+fmtClock(run.end)+'</td>'
       +'<td style="text-align:right">'+(run.crew?(run.crew.day+' / '+run.crew.night):'\u2014')+'</td>'
       +'<td style="text-align:right">'+(run.labor?run.labor.toFixed(0):'\u2014')+'</td>'
       +'<td style="text-align:right;color:'+(unp?'var(--red)':'var(--muted)')+'">'+unp+'</td>'
       +'<td style="text-align:right">'+(flags?('<span style="color:var(--amber)">'+flags+' flag'+(flags===1?'':'s')+'</span>'):'')
       +' <a href="#" onclick="hpVolDetail_('+i+');return false" style="color:var(--teal);font-size:10px">lines</a></td></tr>';
-    h+='<tr id="hpVolD'+i+'" style="display:none"><td colspan="9" style="background:var(--surface2)">'
+    h+='<tr id="hpVolD'+i+'" style="display:none"><td colspan="10" style="background:var(--surface2)">'
       +hpVolLines_(run)+'</td></tr>';
   });
   h+='</tbody></table>';
@@ -7428,6 +7448,17 @@ function hpRenderVolumes_(rows){
   out.innerHTML=h+send+note;
 }
 
+// What was asked for against what the engine did. A Y that produced no night
+// crew is the interesting case: the standing rules refused it, and that has to
+// be visible rather than quietly ignored.
+function hpNightCell_(r,run){
+  var ran=!!(run&&run.crew&&run.crew.night>0);
+  if(r.night===null||r.night===undefined)
+    return ran?'<span style="color:var(--teal)">Y</span>':'<span style="color:var(--muted)">\u2014</span>';
+  if(r.night&&!ran)return '<span style="color:var(--amber)" title="asked for night, the standing rules did not allow one">Y\u2192no</span>';
+  if(!r.night&&ran)return '<span style="color:var(--red)" title="asked for no night, one ran anyway">N\u2192ran</span>';
+  return r.night?'<span style="color:var(--teal)">Y</span>':'<span style="color:var(--muted)">N</span>';
+}
 function hpVolDetail_(i){
   var el=document.getElementById('hpVolD'+i); if(!el)return;
   el.style.display=(el.style.display==='none')?'':'none';
@@ -7453,7 +7484,7 @@ function hpVolLines_(run){
   });
   return h+'</tbody></table>';
 }
-function hpRunDay_(label,day,units,state,cut,pin){
+function hpRunDay_(label,day,units,state,cut,pin,excludeLines){
   var pinned=pin||{},pinTot=0;
   Object.keys(pinned).forEach(function(k){pinTot+=Math.round(Number(pinned[k])||0);});
   var cut2=cut;
@@ -7474,7 +7505,7 @@ function hpRunDay_(label,day,units,state,cut,pin){
     week:label,day:day,demand:dem,
     lineConfig:hpLineConfig_(state.lateStart),
     overrides:{},                       // a holiday plan is not somebody's pinned move
-    excludedLines:[],
+    excludedLines:excludeLines||[],
     finishBy:state.earlyFinish||''
   });
   if(!res)return{day:day,ok:false,why:'engine returned nothing'};
