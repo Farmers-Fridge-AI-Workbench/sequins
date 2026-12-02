@@ -1,9 +1,9 @@
 /**
- * Sequins ✨ — Code.js    v0.4.229 — 2026-12-02    (pairs with Index.html v0.5.297)
+ * Sequins ✨ — Code.js    v0.4.230 — 2026-12-02    (pairs with Index.html v0.5.298)
  * Full history: git log. This header carries the LATEST change only.
  *
- * v0.4.229 No server change. Paired with Index.html v0.5.297, Holiday Planning
- *          from given day volumes.
+ * v0.4.230 A holiday plan sent to Forecast Plans is not taken back by the
+ *          automatic send that fires when an admin opens that week.
  */
 
 // ─── SHEET IDs ────────────────────────────────────────────────────────────────
@@ -4782,6 +4782,14 @@ function nextPlanVersion_(sheet, weekLabel, day) {
 // Dates more than 7 days past are dropped on every write, so the tab stays small.
 // Nothing in Sequins reads it back. It is not a planning record.
 const FORECAST_PLANS_TAB    = 'Forecast Plans';
+// A day sent deliberately from Holiday Planning's day volumes, as opposed to
+// the automatic send that fires whenever an admin has a week open. The two
+// disagree on purpose: one is the holiday plan Cori decided, the other is
+// whatever the stored forecast says. Without this marker, sending the holiday
+// plan for Wk 52 and then merely LOOKING at Wk 52 in Line Sequence would
+// silently put the forecast back, and Holiday Run Rules would show the wrong
+// plan with nothing anywhere saying it had changed.
+const PLAN_MODE_HOLIDAY     = 'holiday-volumes';
 const FORECAST_PLANS_HEADER = ['WrittenAt','WrittenBy','Week','Day','Date','Mode','Line','Type','SeqPos','SKU','Qty','StartMin','EndMin'];
 
 function saveForecastPlans(days) {
@@ -4804,8 +4812,22 @@ function saveForecastPlans(days) {
     const have = last > 1 ? sh.getRange(2, 1, last - 1, W).getDisplayValues() : [];
     const tz = Session.getScriptTimeZone();
     const cutoff = Utilities.formatDate(new Date(Date.now() - 7 * 86400000), tz, 'yyyy-MM-dd');
-    const replacing = {};
-    days.forEach(function(d) { if (/^\d{4}-\d{2}-\d{2}$/.test(String(d.date || ''))) replacing[d.date] = 1; });
+    // Dates a holiday send already owns. The automatic sender does not take
+    // those back; a second holiday send does, because that is someone
+    // deliberately redoing it.
+    const holidayHeld = {};
+    have.forEach(function(r) {
+      if (String(r[5] || '') === PLAN_MODE_HOLIDAY && r[4]) holidayHeld[String(r[4])] = 1;
+    });
+    const replacing = {}, declined = [];
+    days.forEach(function(d) {
+      const dt = String(d.date || '');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dt)) return;
+      if (holidayHeld[dt] && String(d.mode || '') !== PLAN_MODE_HOLIDAY) { declined.push(dt); return; }
+      replacing[dt] = 1;
+    });
+    if (declined.length) Logger.log('saveForecastPlans: left ' + declined.length +
+      ' holiday day(s) alone: ' + declined.join(', '));
     const keep = have.filter(function(r) { const dt = String(r[4] || ''); return dt && dt >= cutoff && !replacing[dt]; });
     const stamp = new Date().toISOString(), who = user.email || '';
     const add = [];
@@ -4821,7 +4843,8 @@ function saveForecastPlans(days) {
     const out = keep.concat(add);
     if (last > 1) sh.getRange(2, 1, last - 1, W).clearContent();
     if (out.length) sh.getRange(2, 1, out.length, W).setValues(out);   // one write
-    return { ok: true, wrote: Object.keys(replacing).length, rows: add.length };
+    return { ok: true, wrote: Object.keys(replacing).length, rows: add.length,
+             declined: declined };
   } finally {
     lock.releaseLock();
   }

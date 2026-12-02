@@ -1,9 +1,9 @@
 <!--
-  Sequins ✨ — Index.html    v0.5.297 — 2026-12-02    (pairs with Code.js v0.4.229)
+  Sequins ✨ — Index.html    v0.5.298 — 2026-12-02    (pairs with Code.js v0.4.230)
   Full history: git log. This header carries the LATEST change only.
 
-  v0.5.297 Holiday Planning takes day volumes you have already decided, across
-           any number of weeks, and sequences each one. Trail mix pins.
+  v0.5.298 Send a day-volumes run straight to Holiday Run Rules, which fills its
+           assembly lines, night shift and end time columns.
 -->
 <!DOCTYPE html>
 <html lang="en">
@@ -4436,7 +4436,7 @@ function migrateLineCaps(){
 // The version stamp had drifted six versions behind (v0.5.111 while the file
 // header said v0.5.117) because it was a hand-typed string in the markup. It
 // now comes from APP_VERSION, one place, updated with the header.
-var APP_VERSION='v0.5.297';
+var APP_VERSION='v0.5.298';
 function renderLegend(){
   var v=document.getElementById('legendVersion');
   if(v)v.textContent='Index '+APP_VERSION;
@@ -7293,6 +7293,50 @@ function hpParseVolumes_(text){
   return out;
 }
 
+// Holiday Run Rules reads the Forecast Plans tab and derives the three columns
+// it shows empty today: assembly lines, night shift, end time. Its reducer
+// blanks Week and keys everything on Date, and ignores Mode entirely, so a day
+// sent from here lands exactly like a day sent by the automatic sender.
+//
+// Same payload shape as forecastPlanDays_, built from the runs already on
+// screen rather than re-sequencing. A dark day is sent too, as a TOTAL of zero
+// with no slots, because "we planned nothing" and "we have no data" must not
+// look the same at the other end.
+function hpSendToRunRules(){
+  if(!HP_VOL_ROWS||!HP_VOL_ROWS.length)return;
+  var btn=document.getElementById('hpVolSend');
+  var msg=document.getElementById('hpVolSendOut');
+  var days=[];
+  HP_VOL_ROWS.forEach(function(r){
+    if(r.err||!r.label||!r.day)return;
+    if(r.dark){
+      days.push({date:r.iso,week:r.label,day:r.day,mode:'holiday-volumes',units:0,slots:[]});
+      return;
+    }
+    var run=r.run; if(!run||!run.ok||!run.res)return;
+    var res=run.res,slots=[];
+    Object.keys(res.lineState||{}).forEach(function(lid){
+      ((res.lineState[lid]||{}).slots||[]).forEach(function(x,i){
+        if(!x||!x.sku)return;
+        slots.push([lid,i+1,x.sku,x.qty,x.startClockMin,x.endClockMin]);
+      });
+    });
+    var units=(res.jobs||[]).reduce(function(t,j){return t+(Number(j.qty)||0);},0);
+    days.push({date:r.iso,week:r.label,day:r.day,mode:'holiday-volumes',units:units,slots:slots});
+  });
+  if(!days.length){msg.innerHTML='<div class="status status-warn">Nothing to send.</div>';return;}
+  if(btn){btn.disabled=true;btn.innerHTML='<span class="spinner"></span>Sending';}
+  msg.innerHTML='';
+  google.script.run.withSuccessHandler(function(res){
+    if(btn){btn.disabled=false;btn.textContent='Send to Holiday Run Rules';}
+    msg.innerHTML='<div class="status status-ok">\u2713 Sent '+days.length+' day'+(days.length===1?'':'s')
+      +' to the Forecast Plans tab. Holiday Run Rules picks it up on its next read, or hit Refresh Sequins there.</div>';
+  }).withFailureHandler(function(e){
+    if(btn){btn.disabled=false;btn.textContent='Send to Holiday Run Rules';}
+    msg.innerHTML='<div class="status status-err">'+escHtml(e.message)+'</div>';
+  }).saveForecastPlans(days);
+}
+var HP_VOL_ROWS=null;
 function hpRunVolumes(){
   var out=document.getElementById('hpVolOut');
   var rows=hpParseVolumes_((document.getElementById('hpVolText')||{}).value);
@@ -7316,6 +7360,7 @@ function hpRunVolumes(){
         if(r.trail>0){pin={};pin[HP_TRAIL_SKU]=r.trail;}
         r.run=hpRunDay_(loc.label,loc.day,r.units,state,null,pin);
       });
+      HP_VOL_ROWS=rows;
       hpRenderVolumes_(rows);
     }catch(e){
       out.innerHTML='<div class="status status-err">'+escHtml(e.message)+'</div>';
@@ -7369,12 +7414,18 @@ function hpRenderVolumes_(rows){
       +hpVolLines_(run)+'</td></tr>';
   });
   h+='</tbody></table>';
+  var ok=rows.filter(function(r){return !r.err&&r.label&&(r.dark||(r.run&&r.run.ok));}).length;
+  var send=ok?('<div class="btn-row" style="margin-top:10px">'
+    +'<button class="btn btn-teal btn-sm" id="hpVolSend" onclick="hpSendToRunRules()">Send to Holiday Run Rules</button>'
+    +'</div><div id="hpVolSendOut" style="margin-top:8px"></div>'
+    +'<div style="font-size:10px;color:var(--muted);margin-top:6px">Fills the Assembly Lines, Night Shift and End Time columns there. '
+    +'Once sent, merely opening these weeks in Line Sequence will not overwrite them.</div>'):'';
   var note='<div style="font-family:var(--mono);font-size:11px;color:var(--muted);margin-top:10px">'
     +fmtUnits(totU)+' units over '+(rows.length-dark-bad)+' running day'+((rows.length-dark-bad)===1?'':'s')
     +(dark?(' '+'·'+' '+dark+' dark'):'')
     +(bad?(' '+'·'+' <span style="color:var(--red)">'+bad+' not run</span>'):'')
     +'. SKU mix per day comes from the same baseline the rest of Holiday Planning uses. Nothing here publishes.</div>';
-  out.innerHTML=h+note;
+  out.innerHTML=h+send+note;
 }
 
 function hpVolDetail_(i){
