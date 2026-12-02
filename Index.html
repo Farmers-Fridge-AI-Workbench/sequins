@@ -1,9 +1,9 @@
 <!--
-  Sequins ✨ — Index.html    v0.5.303 — 2026-12-02    (pairs with Code.js v0.4.235)
+  Sequins ✨ — Index.html    v0.5.304 — 2026-12-02    (pairs with Code.js v0.4.236)
   Full history: git log. This header carries the LATEST change only.
 
-  v0.5.303 A day with night off lets a night-pinned SKU fall back to its Fri-Sat
-           lines, and says on the day which SKUs moved.
+  v0.5.304 No flag for the Fri-Sat fallback. It is the rule working, and the
+           day detail already shows where each SKU ran.
 -->
 <!DOCTYPE html>
 <html lang="en">
@@ -1056,8 +1056,10 @@ function isLateWeekDay_(day){return !!LATE_WEEK_DAYS[day];}
 // and only when that SKU already carries a Fri-Sat list someone wrote. It
 // never invents a line.
 //
-// Returns {lines, fellBack} rather than a bare array: a SKU running somewhere
-// its library does not name has to be visible, not quietly correct.
+// Returns {lines, fellBack} rather than a bare array. Nothing surfaces fellBack
+// today: Cori, 2026-12-02, on seeing all 7 flagged, "I don't need a flag for
+// something that isn't concerning" - the day detail already shows which line
+// each SKU ran on. It stays on the job as the one record that this happened.
 function admissibleLinesFor_(meta,day,runLineIds,hasNightLines){
   if(!meta)return{lines:null,fellBack:false};
   var late=isLateWeekDay_(day)&&meta.friSatOverride;
@@ -4462,7 +4464,7 @@ function migrateLineCaps(){
 // The version stamp had drifted six versions behind (v0.5.111 while the file
 // header said v0.5.117) because it was a hand-typed string in the markup. It
 // now comes from APP_VERSION, one place, updated with the header.
-var APP_VERSION='v0.5.303';
+var APP_VERSION='v0.5.304';
 function renderLegend(){
   var v=document.getElementById('legendVersion');
   if(v)v.textContent='Index '+APP_VERSION;
@@ -7498,7 +7500,7 @@ function hpVolFlags_(run){
   var h='<div style="margin-bottom:10px">';
   fl.forEach(function(f){
     h+='<div style="margin-bottom:6px;font-size:11px">'
-      +'<b style="color:'+(f.kind==='moved off night'?'var(--amber)':'var(--red)')+'">'+escHtml(f.kind)+'</b> '
+      +'<b style="color:var(--red)">'+escHtml(f.kind)+'</b> '
       +'<span style="font-family:var(--mono)">'+escHtml(f.sku)+'</span>'
       +'<div style="font-size:10px;color:var(--muted);padding-left:14px;line-height:1.5">'+escHtml(f.why||'')+'</div></div>';
   });
@@ -7926,13 +7928,7 @@ function hpFlags_(r){
   (r.late||[]).forEach(function(l){
     out.push({kind:"finishes late",sku:l,why:"this line is still running after the finish time set for the day"});
   });
-  // Not a problem, but not nothing either: these ran somewhere the SKU Library
-  // does not name for this day of the week.
-  (((r.res||{}).jobs)||[]).forEach(function(j){
-    if(!j.admFellBack)return;
-    out.push({kind:"moved off night",sku:j.sku,
-      why:"the SKU Library pins this to night lines Sun-Thu and night is off today, so it ran on its Fri/Sat lines instead ("+(j.admissibleLines||[]).join(", ")+")"});
-  });
+
   var seenUnknown={};
   (r.chainList||[]).forEach(function(c){
     var unknown=(c.lost||[]).length===1&&c.lost[0]==="UNKNOWN ALLERGENS";

@@ -1,9 +1,9 @@
 /**
- * Sequins ✨ — Code.js    v0.4.235 — 2026-12-02    (pairs with Index.html v0.5.303)
+ * Sequins ✨ — Code.js    v0.4.236 — 2026-12-02    (pairs with Index.html v0.5.304)
  * Full history: git log. This header carries the LATEST change only.
  *
- * v0.4.235 No server change. Paired with Index.html v0.5.303, the Fri-Sat line
- *          fallback for a day with no night shift.
+ * v0.4.236 No server change. Paired with Index.html v0.5.304, which drops the
+ *          flag for the Fri-Sat fallback.
  */
 
 // ─── SHEET IDs ────────────────────────────────────────────────────────────────

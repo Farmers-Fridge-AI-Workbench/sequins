@@ -155,9 +155,9 @@ Sequins web app UI — those are fine for error surfacing.
   day's run, so a SKU that can still run where it is told to is never moved,
   and only when a Fri-Sat list someone wrote already exists. It never invents a
   line.
-- The day detail says which SKUs moved and where, in amber. A SKU running
-  somewhere its library does not name has to be visible even when it is right,
-  same principle as a blank UPM.
+- **No flag.** It was flagged at first and Cori cut it: a flag is for something
+  that needs doing, and this is the rule working. The day detail already shows
+  which line each SKU ran on.
 - Found because 12/23/2026 stranded 7 SKUs on 14,546 units and the reason read
   'no eligible admissible lines', which is the engine talking to itself. It now
   names the lines.
