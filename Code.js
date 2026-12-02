@@ -1,9 +1,10 @@
 /**
- * Sequins ✨ — Code.js    v0.4.227 — 2026-12-01    (pairs with Index.html v0.5.295)
+ * Sequins ✨ — Code.js    v0.4.228 — 2026-12-02    (pairs with Index.html v0.5.296)
  * Full history: git log. This header carries the LATEST change only.
  *
- * v0.4.227 The nightly snapshot also records Compiled's retail and non-retail
- *          split per day, so the 4% over-forecast can be attributed later.
+ * v0.4.228 saveForecastPlans: the plan Sequins would run for each day of the week an admin
+ *          has open goes to a Forecast Plans tab, for the Holiday Run Rules Labor Planning
+ *          tab. Not a publish: no email, no War Room, no Assembly Sequencing 2.0.
  */
 
 // ─── SHEET IDs ────────────────────────────────────────────────────────────────
@@ -4772,6 +4773,61 @@ function nextPlanVersion_(sheet, weekLabel, day) {
 }
 // Append one publish's worth of flat rows. The snapshot is the slim client
 // snapshot (lineState/lines/jobs/unplaced/meta).
+// ─── FORECAST PLANS, for Holiday Run Rules (v0.4.228) ────────────────────────
+// Cori 2026-12-02: Holiday Run Rules shows Assembly lines, night shift, end time and units per
+// day, and those used to need a PUBLISH, which arms the plan email and writes War Room and
+// Assembly Sequencing 2.0. This is the plan WITHOUT any of that: when an admin has a week open,
+// the page works each day out with the live engine (the same steps as doPublishPlan) and sends
+// it here. One row per slot, same column names as Published Plans where they overlap, plus one
+// TOTAL row per day carrying the day's demand units. Each send replaces that date's rows.
+// Dates more than 7 days past are dropped on every write, so the tab stays small.
+// Nothing in Sequins reads it back. It is not a planning record.
+const FORECAST_PLANS_TAB    = 'Forecast Plans';
+const FORECAST_PLANS_HEADER = ['WrittenAt','WrittenBy','Week','Day','Date','Mode','Line','Type','SeqPos','SKU','Qty','StartMin','EndMin'];
+
+function saveForecastPlans(days) {
+  const user = getCurrentUser();
+  if (!user.isAdmin) throw new Error('Not authorized');
+  if (!days || !days.length) return { ok: true, wrote: 0 };
+  const lock = LockService.getScriptLock();
+  try { lock.waitLock(20000); } catch (e) { throw new Error('Another save is in progress. Nothing was written.'); }
+  try {
+    const ss = SpreadsheetApp.openById(PLAN_ARCHIVE_SHEET_ID);
+    let sh = ss.getSheetByName(FORECAST_PLANS_TAB);
+    if (!sh) {
+      sh = ss.insertSheet(FORECAST_PLANS_TAB);
+      sh.getRange(1, 1, 1, FORECAST_PLANS_HEADER.length).setValues([FORECAST_PLANS_HEADER]).setFontWeight('bold');
+      sh.setFrozenRows(1);
+    }
+    const W = FORECAST_PLANS_HEADER.length;
+    sh.getRange(1, 1, sh.getMaxRows(), W).setNumberFormat('@');   // everything as text: dates must not shift
+    const last = sh.getLastRow();
+    const have = last > 1 ? sh.getRange(2, 1, last - 1, W).getDisplayValues() : [];
+    const tz = Session.getScriptTimeZone();
+    const cutoff = Utilities.formatDate(new Date(Date.now() - 7 * 86400000), tz, 'yyyy-MM-dd');
+    const replacing = {};
+    days.forEach(function(d) { if (/^\d{4}-\d{2}-\d{2}$/.test(String(d.date || ''))) replacing[d.date] = 1; });
+    const keep = have.filter(function(r) { const dt = String(r[4] || ''); return dt && dt >= cutoff && !replacing[dt]; });
+    const stamp = new Date().toISOString(), who = user.email || '';
+    const add = [];
+    days.forEach(function(d) {
+      if (!replacing[d.date]) return;
+      const base = [stamp, who, String(d.week || ''), String(d.day || ''), d.date, String(d.mode || '')];
+      add.push(base.concat(['', 'TOTAL', '', '', String(Number(d.units) || 0), '', '']));
+      (d.slots || []).forEach(function(x) {
+        add.push(base.concat([String(x[0] || ''), 'SKU', String(x[1] || ''), String(x[2] || ''), String(Number(x[3]) || 0),
+          x[4] == null ? '' : String(x[4]), x[5] == null ? '' : String(x[5])]));
+      });
+    });
+    const out = keep.concat(add);
+    if (last > 1) sh.getRange(2, 1, last - 1, W).clearContent();
+    if (out.length) sh.getRange(2, 1, out.length, W).setValues(out);   // one write
+    return { ok: true, wrote: Object.keys(replacing).length, rows: add.length };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 function savePublishedPlan(weekLabel, day, snap) {
   const user = getCurrentUser();
   if (!user.isAdmin && !user.isPlanner) throw new Error('Not authorized');

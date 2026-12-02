@@ -1,9 +1,9 @@
 <!--
-  Sequins ✨ — Index.html    v0.5.295 — 2026-12-01    (pairs with Code.js v0.4.227)
+  Sequins ✨ — Index.html    v0.5.296 — 2026-12-02    (pairs with Code.js v0.4.228)
   Full history: git log. This header carries the LATEST change only.
 
-  v0.5.295 No client change. Paired with Code.js v0.4.227, which starts
-           recording Compiled's retail split.
+  v0.5.296 When an admin has a week open, the plan for each day goes to the Forecast Plans
+           tab (saveForecastPlans) for Holiday Run Rules. No publish, no email.
 -->
 <!DOCTYPE html>
 <html lang="en">
@@ -3300,7 +3300,49 @@ function planReadErrorHtml_(msg,wk,day){
     +'<button class="btn btn-sm" style="margin-top:14px" onclick="retryPlanLoad(\''+String(wk).replace(/'/g,"\\'")+'\',\''+String(day).replace(/'/g,"\\'")+'\')">↻ Retry</button>'
     +'</div>';
 }
-function renderSequence(){
+// ─── FORECAST PLANS, for Holiday Run Rules (v0.5.296) ───────────────────────
+// Cori 2026-12-02: Holiday Run Rules needs each day's lines, night shift, end time and units
+// without a publish (a publish arms the plan email and writes War Room). When an admin has a
+// week open, every day of it is worked out the way doPublishPlan does it (runSequencer, then
+// overrides, then breaks) and sent to saveForecastPlans. CURRENT_DAY is borrowed for each day
+// and put back in a finally, because the live engine and its helpers read it. Debounced, and
+// only days whose plan changed since the last send go. Admins only: the server re-checks.
+var _fpSent={},_fpTimer=null;
+function forecastPlanDays_(){
+  var wk=CURRENT_WEEK,keep=CURRENT_DAY,out=[];
+  if(!wk)return out;
+  try{
+    getDays(wk).forEach(function(d){
+      var dd=STATE.demand[wk]&&STATE.demand[wk][d];if(!dd||!dd.date)return;
+      CURRENT_DAY=d;
+      var r=runSequencer();if(!r)return;
+      applyWorkbenchOverrides(r.lineState,r.unplaced);
+      applyLineBreaks(r.lineState,r.lines,r.rules,getBreakOverridesForDay());
+      var slots=[];
+      Object.keys(r.lineState).forEach(function(lid){
+        (r.lineState[lid].slots||[]).forEach(function(x,i){slots.push([lid,i+1,x.sku,x.qty,x.startClockMin,x.endClockMin]);});
+      });
+      var units=(r.jobs||[]).reduce(function(t,j){return t+(Number(j.qty)||0);},0);
+      out.push({date:dd.date,week:wk,day:d,mode:dd.mode||'',units:units,slots:slots});
+    });
+  }finally{CURRENT_DAY=keep;}
+  return out;
+}
+function _fpSoon(){
+  if(!CURRENT_USER||!CURRENT_USER.isAdmin||!CURRENT_WEEK)return;
+  clearTimeout(_fpTimer);
+  _fpTimer=setTimeout(_fpSend,4000);
+}
+function _fpSend(){
+  var days;
+  try{days=forecastPlanDays_();}catch(e){console.warn('Forecast plans not sent: '+((e&&e.message)||e));return;}
+  var fresh=days.filter(function(d){return _fpSent[d.date]!==JSON.stringify(d);});
+  if(!fresh.length)return;
+  google.script.run.withSuccessHandler(function(res){
+    if(res&&res.ok)fresh.forEach(function(d){_fpSent[d.date]=JSON.stringify(d);});
+  }).withFailureHandler(function(e){console.warn('Forecast plans not sent: '+((e&&e.message)||e));}).saveForecastPlans(fresh);
+}
+function renderSequence(){try{_fpSoon();}catch(e){}
   var weeks=getWeeks(),hasDemand=weeks.length>0;
   document.getElementById('seqNoData').style.display=hasDemand?'none':'';
   document.getElementById('seqContent').style.display=hasDemand?'':'none';
@@ -3369,7 +3411,7 @@ function renderSequence(){
 function setWeek(w){CURRENT_WEEK=w;CURRENT_DAY=getDays(w)[0]||null;renderSequence();renderWorkbench();}
 function setDay(d){CURRENT_DAY=d;renderSequence();renderWorkbench();}
 
-function renderWorkbench(){
+function renderWorkbench(){try{_fpSoon();}catch(e){}
   var weeks=getWeeks(),hasDemand=weeks.length>0;
   document.getElementById('wbNoData').style.display=hasDemand?'none':'';
   document.getElementById('wbContent').style.display=hasDemand?'':'none';
@@ -4377,7 +4419,7 @@ function migrateLineCaps(){
 // The version stamp had drifted six versions behind (v0.5.111 while the file
 // header said v0.5.117) because it was a hand-typed string in the markup. It
 // now comes from APP_VERSION, one place, updated with the header.
-var APP_VERSION='v0.5.295';
+var APP_VERSION='v0.5.296';
 function renderLegend(){
   var v=document.getElementById('legendVersion');
   if(v)v.textContent='Index '+APP_VERSION;

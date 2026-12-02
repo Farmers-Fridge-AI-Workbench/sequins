@@ -451,6 +451,21 @@ and carries what they ran out of. Biggest single cause by a distance is the
 **Rosemary Steak sub-assembly**, 1,141 units short over the quarter, more than
 the next two combined. Separate problem from forecasting, still a real one.
 
+## Forecast Plans tab, for Holiday Run Rules (v0.5.296 / v0.4.228, 2026-12-02)
+
+Cori asked for this explicitly ("we should not have to publish it"): Holiday Run Rules needs each
+day's lines, night shift, end time and units, and a publish arms the plan email and writes War Room
+and Assembly Sequencing 2.0.
+
+- `forecastPlanDays_` works out every day of the open week the way `doPublishPlan` does
+  (`runSequencer`, `applyWorkbenchOverrides`, `applyLineBreaks`), borrowing `CURRENT_DAY` and
+  restoring it in a `finally`. `_fpSoon` runs from `renderSequence` and `renderWorkbench`, admins
+  only, debounced 4 s, and sends only days whose plan changed.
+- `saveForecastPlans` replaces that date's rows in the `Forecast Plans` tab of the archive: one
+  row per slot plus one `TOTAL` row with the day's demand units. Rows older than 7 days are dropped
+  on each write. It is not a planning record and nothing in Sequins reads it.
+- A week reaches the tab only when an admin opens it in Sequins.
+
 ## Storage — hard ceiling
 
 **Script Properties has a ~500KB shared quota and fails silently when
