@@ -1,10 +1,9 @@
 /**
- * Sequins ✨ — Code.js    v0.4.228 — 2026-12-02    (pairs with Index.html v0.5.296)
+ * Sequins ✨ — Code.js    v0.4.229 — 2026-12-02    (pairs with Index.html v0.5.297)
  * Full history: git log. This header carries the LATEST change only.
  *
- * v0.4.228 saveForecastPlans: the plan Sequins would run for each day of the week an admin
- *          has open goes to a Forecast Plans tab, for the Holiday Run Rules Labor Planning
- *          tab. Not a publish: no email, no War Room, no Assembly Sequencing 2.0.
+ * v0.4.229 No server change. Paired with Index.html v0.5.297, Holiday Planning
+ *          from given day volumes.
  */
 
 // ─── SHEET IDs ────────────────────────────────────────────────────────────────

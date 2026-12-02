@@ -1,9 +1,9 @@
 <!--
-  Sequins ✨ — Index.html    v0.5.296 — 2026-12-02    (pairs with Code.js v0.4.228)
+  Sequins ✨ — Index.html    v0.5.297 — 2026-12-02    (pairs with Code.js v0.4.229)
   Full history: git log. This header carries the LATEST change only.
 
-  v0.5.296 When an admin has a week open, the plan for each day goes to the Forecast Plans
-           tab (saveForecastPlans) for Holiday Run Rules. No publish, no email.
+  v0.5.297 Holiday Planning takes day volumes you have already decided, across
+           any number of weeks, and sequences each one. Trail mix pins.
 -->
 <!DOCTYPE html>
 <html lang="en">
@@ -623,6 +623,23 @@ select option{background:var(--surface2);color:var(--text);}
         <button class="btn btn-ghost btn-sm" id="sbTabHoliday" onclick="sbTab('holiday')">🎄 Holiday</button>
       </div>
       <div id="sbHolidayPanel" style="display:none">
+      <div class="card">
+        <div class="card-title">Day volumes you have already decided</div>
+        <div style="font-size:11px;color:var(--muted);margin-bottom:10px;line-height:1.6">
+          One line per production day: <b>date, units</b>, and optionally <b>trail mix</b>.
+          Tab or comma separated, so it pastes straight out of a sheet. A day at 0 or left blank is dark.
+          Dates can span as many weeks as you like, and the week picker below is ignored entirely.
+          Trail mix is pinned to CHOCOLATE_TRAIL_MIX and the rest of the mix is scaled to what is left,
+          which is how you move it off its usual Friday.
+        </div>
+        <textarea id="hpVolText" spellcheck="false" placeholder="12/21/2026&#9;40008&#10;12/22/2026&#9;21263&#10;12/23/2026&#9;12046&#10;12/24/2026&#9;27604&#9;2500&#10;12/25/2026&#9;0"
+          style="width:100%;min-height:150px;background:var(--panel);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:8px 10px;font-family:var(--mono);font-size:11px;line-height:1.6"></textarea>
+        <div class="btn-row" style="margin-top:10px">
+          <button class="btn btn-teal btn-sm" id="hpVolGo" onclick="hpRunVolumes()">Sequence these days</button>
+          <button class="btn btn-ghost btn-sm" onclick="document.getElementById('hpVolText').value='';document.getElementById('hpVolOut').innerHTML='';">Clear</button>
+        </div>
+        <div id="hpVolOut" style="margin-top:12px"></div>
+      </div>
       <div class="card" id="hpControls"></div>
       <div id="hpExportOut" style="margin-top:10px"></div>
       <div class="card" id="hpOut" style="margin-top:12px"></div>
@@ -4419,7 +4436,7 @@ function migrateLineCaps(){
 // The version stamp had drifted six versions behind (v0.5.111 while the file
 // header said v0.5.117) because it was a hand-typed string in the markup. It
 // now comes from APP_VERSION, one place, updated with the header.
-var APP_VERSION='v0.5.296';
+var APP_VERSION='v0.5.297';
 function renderLegend(){
   var v=document.getElementById('legendVersion');
   if(v)v.textContent='Index '+APP_VERSION;
@@ -7201,10 +7218,206 @@ function hpLineConfig_(lateStartMin){
     return c;
   });
 }
-function hpRunDay_(label,day,units,state,cut){
+// `pin` fixes a SKU at an exact quantity instead of letting the mix decide it.
+// Chocolate trail mix normally runs Friday, so the baseline mix puts it there;
+// over Christmas the Fridays are dark and it moves to Thursday. Scaling the
+// mix to a total that includes it would spread those units across every SKU
+// and run no trail mix at all, on a day that is supposed to be a trail mix day.
+//
+// Pinned SKUs are cut from the mix first and the remainder is scaled to what is
+// left, so the day still totals what was asked for.
+// ─── HOLIDAY PLANNING FROM GIVEN DAY VOLUMES ────────────────────────
+// The rest of Holiday Planning answers "which days should we close", takes a
+// week total and works the day split out itself. By the time the closure is
+// decided that question is answered and the day volumes exist in somebody's
+// workbook. Cori, 2026-12-02: "we are past that stage essentially".
+//
+// So this takes the volumes as given, ignores the week picker, and runs the
+// real engine once per day. Nothing here publishes, same as the rest of
+// Sandbox.
+var HP_TRAIL_SKU='CHOCOLATE_TRAIL_MIX';
+
+// Every loaded day, by its own stored date. Built from the demand store rather
+// than from the Compiled Forecast so it matches what the engine can actually
+// sequence: a date the store has no day for cannot be run at any volume.
+function hpDateIndex_(){
+  var out={};
+  Object.keys(STATE.demand||{}).forEach(function(label){
+    var wk=STATE.demand[label]||{};
+    Object.keys(wk).forEach(function(day){
+      var d=wk[day]&&wk[day].date;
+      if(d)out[String(d).slice(0,10)]={label:label,day:day};
+    });
+  });
+  return out;
+}
+
+function hpIsoFrom_(tok){
+  var m=String(tok).match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if(m)return m[1]+'-'+('0'+m[2]).slice(-2)+'-'+('0'+m[3]).slice(-2);
+  m=String(tok).match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+  if(!m)return '';
+  var y=m[3].length===2?('20'+m[3]):m[3];
+  return y+'-'+('0'+m[1]).slice(-2)+'-'+('0'+m[2]).slice(-2);
+}
+
+// Deliberately refuses to guess. A pasted row from the source workbook carries
+// baseline fridge, baseline retail, baseline total, adjusted fridge, adjusted
+// retail and more, and picking one of those by position is how you sequence a
+// day against the wrong number and never find out.
+function hpParseVolumes_(text){
+  var out=[];
+  String(text||'').split(/\r?\n/).forEach(function(line){
+    var raw=line.trim(); if(!raw)return;
+    // Thousands separators go FIRST. Anything pasted out of Sheets arrives as
+    // 13,450 and splitting on commas before this turns one number into two,
+    // which then trips the "too many numbers" guard on a line that was fine.
+    // The lookahead needs exactly three digits then a non-digit, so a genuine
+    // comma separator in 12/21/2026,40008 survives.
+    var clean=raw.replace(/(\d),(?=\d{3}(\D|$))/g,'$1');
+    var toks=clean.split(/[\t,;]+|\s{2,}/).map(function(t){return t.trim();}).filter(function(t){return t;});
+    if(toks.length===1)toks=clean.split(/\s+/);
+    var iso='',nums=[];
+    toks.forEach(function(t){
+      if(!iso){var i=hpIsoFrom_(t);if(i){iso=i;return;}}
+      var c=t.replace(/[,$\s]/g,'');
+      if(/^-?\d+(\.\d+)?$/.test(c))nums.push(Math.round(parseFloat(c)));
+    });
+    // A header row has no date and no numbers. Skip it rather than complain:
+    // pasting the header along with the rows is the normal thing to do.
+    if(!iso&&!nums.length)return;
+    if(!iso){out.push({raw:raw,err:'no date on this line'});return;}
+    if(nums.length>2){out.push({raw:raw,iso:iso,err:nums.length+' numbers on this line. Give date, units, and trail mix only.'});return;}
+    out.push({raw:raw,iso:iso,units:nums.length?nums[0]:0,trail:nums.length>1?nums[1]:0});
+  });
+  return out;
+}
+
+function hpRunVolumes(){
+  var out=document.getElementById('hpVolOut');
+  var rows=hpParseVolumes_((document.getElementById('hpVolText')||{}).value);
+  if(!rows.length){out.innerHTML='<div class="status status-warn">Nothing pasted yet.</div>';return;}
+  var idx=hpDateIndex_();
+  var btn=document.getElementById('hpVolGo');
+  if(btn){btn.disabled=true;btn.innerHTML='<span class="spinner"></span>Sequencing';}
+  out.innerHTML='<div class="status status-info"><span class="spinner"></span>Running the engine for each day\u2026</div>';
+  // Yield so the spinner paints. Each day is a full engine run and a fortnight
+  // of them is not instant.
+  setTimeout(function(){
+    try{
+      var state={lateStart:0,earlyFinish:''};
+      rows.forEach(function(r){
+        if(r.err)return;
+        var loc=idx[r.iso];
+        if(!loc){r.err='no loaded day for this date. Load the week in Load Demand first.';return;}
+        r.label=loc.label;r.day=loc.day;
+        if(!(r.units>0)){r.dark=true;return;}
+        var pin=null;
+        if(r.trail>0){pin={};pin[HP_TRAIL_SKU]=r.trail;}
+        r.run=hpRunDay_(loc.label,loc.day,r.units,state,null,pin);
+      });
+      hpRenderVolumes_(rows);
+    }catch(e){
+      out.innerHTML='<div class="status status-err">'+escHtml(e.message)+'</div>';
+    }
+    if(btn){btn.disabled=false;btn.textContent='Sequence these days';}
+  },30);
+}
+
+function hpRenderVolumes_(rows){
+  var out=document.getElementById('hpVolOut');
+  var h='<table class="data-table"><thead><tr><th>Date</th><th>Day</th>'
+    +'<th style="text-align:right">Units</th><th style="text-align:right">Trail mix</th>'
+    +'<th style="text-align:right">Finish</th><th style="text-align:right">Crew</th>'
+    +'<th style="text-align:right">Labor hrs</th><th style="text-align:right">Unplaced</th>'
+    +'<th></th></tr></thead><tbody>';
+  var totU=0,dark=0,bad=0,i=0;
+  rows.forEach(function(r){
+    i++;
+    if(r.err){
+      bad++;
+      h+='<tr><td colspan="9" style="color:var(--red)">'+escHtml(r.raw)+' \u2014 '+escHtml(r.err)+'</td></tr>';
+      return;
+    }
+    if(r.dark){
+      dark++;
+      h+='<tr style="opacity:.5"><td>'+escHtml(r.iso)+'</td><td>'+escHtml(r.day||'')+'</td>'
+        +'<td colspan="7" style="color:var(--muted)">dark</td></tr>';
+      return;
+    }
+    var run=r.run||{};
+    if(!run.ok){
+      bad++;
+      h+='<tr><td>'+escHtml(r.iso)+'</td><td>'+escHtml(r.day||'')+'</td>'
+        +'<td style="text-align:right">'+fmtUnits(r.units)+'</td>'
+        +'<td colspan="6" style="color:var(--red)">'+escHtml(run.why||'did not run')+'</td></tr>';
+      return;
+    }
+    totU+=r.units;
+    var unp=(run.unplacedBySku?Object.keys(run.unplacedBySku).length:0);
+    var flags=(typeof hpFlags_==='function')?hpFlags_(run).length:0;
+    h+='<tr><td>'+escHtml(r.iso)+'</td><td>'+escHtml(r.day)+'</td>'
+      +'<td style="text-align:right">'+fmtUnits(r.units)+'</td>'
+      +'<td style="text-align:right">'+(r.trail>0?fmtUnits(r.trail):'<span style="color:var(--muted)">\u2014</span>')+'</td>'
+      +'<td style="text-align:right">'+fmtClock(run.end)+'</td>'
+      +'<td style="text-align:right">'+(run.crew?(run.crew.day+' / '+run.crew.night):'\u2014')+'</td>'
+      +'<td style="text-align:right">'+(run.labor?run.labor.toFixed(0):'\u2014')+'</td>'
+      +'<td style="text-align:right;color:'+(unp?'var(--red)':'var(--muted)')+'">'+unp+'</td>'
+      +'<td style="text-align:right">'+(flags?('<span style="color:var(--amber)">'+flags+' flag'+(flags===1?'':'s')+'</span>'):'')
+      +' <a href="#" onclick="hpVolDetail_('+i+');return false" style="color:var(--teal);font-size:10px">lines</a></td></tr>';
+    h+='<tr id="hpVolD'+i+'" style="display:none"><td colspan="9" style="background:var(--surface2)">'
+      +hpVolLines_(run)+'</td></tr>';
+  });
+  h+='</tbody></table>';
+  var note='<div style="font-family:var(--mono);font-size:11px;color:var(--muted);margin-top:10px">'
+    +fmtUnits(totU)+' units over '+(rows.length-dark-bad)+' running day'+((rows.length-dark-bad)===1?'':'s')
+    +(dark?(' '+'·'+' '+dark+' dark'):'')
+    +(bad?(' '+'·'+' <span style="color:var(--red)">'+bad+' not run</span>'):'')
+    +'. SKU mix per day comes from the same baseline the rest of Holiday Planning uses. Nothing here publishes.</div>';
+  out.innerHTML=h+note;
+}
+
+function hpVolDetail_(i){
+  var el=document.getElementById('hpVolD'+i); if(!el)return;
+  el.style.display=(el.style.display==='none')?'':'none';
+}
+
+function hpVolLines_(run){
+  var by=(run.sum&&run.sum.byLine)||{};
+  var ids=Object.keys(by);
+  if(!ids.length)return '<span style="color:var(--muted);font-family:var(--mono);font-size:11px">no line ran</span>';
+  ids.sort(function(a,b){return by[a].start-by[b].start;});
+  var h='<table class="data-table" style="margin:0"><thead><tr><th>Line</th>'
+    +'<th style="text-align:right">Start</th><th style="text-align:right">End</th>'
+    +'<th style="text-align:right">Units</th><th style="text-align:right">SKUs</th>'
+    +'<th>Sequence</th></tr></thead><tbody>';
+  ids.forEach(function(id){
+    var x=by[id];
+    h+='<tr><td>'+escHtml(x.label)+'</td>'
+      +'<td style="text-align:right">'+fmtClock(x.start)+'</td>'
+      +'<td style="text-align:right">'+fmtClock(x.end)+'</td>'
+      +'<td style="text-align:right">'+fmtUnits(x.units)+'</td>'
+      +'<td style="text-align:right">'+x.seq.length+'</td>'
+      +'<td style="font-size:10px;color:var(--muted)">'+escHtml(x.seq.join(' \u2192 '))+'</td></tr>';
+  });
+  return h+'</tbody></table>';
+}
+function hpRunDay_(label,day,units,state,cut,pin){
+  var pinned=pin||{},pinTot=0;
+  Object.keys(pinned).forEach(function(k){pinTot+=Math.round(Number(pinned[k])||0);});
+  var cut2=cut;
+  if(pinTot>0){
+    cut2={};
+    if(cut)Object.keys(cut).forEach(function(k){cut2[k]=true;});
+    Object.keys(pinned).forEach(function(k){cut2[k]=true;});
+  }
   var mix=hpSkuMix_(label,day);
-  var skus=mix?hpScaleSkus_(label,day,units,cut):null;
+  var skus=mix?hpScaleSkus_(label,day,Math.max(0,units-pinTot),cut2):null;
   if(!skus)return{day:day,ok:false,why:'no demand stored for this day'};
+  Object.keys(pinned).forEach(function(k){
+    var q=Math.round(Number(pinned[k])||0);
+    if(q>0)skus[k]=q;
+  });
   var dem={};dem[label]={};dem[label][day]={skus:skus};
   var res=runSequencer({
     week:label,day:day,demand:dem,
