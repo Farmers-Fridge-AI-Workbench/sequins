@@ -1,9 +1,9 @@
 <!--
-  Sequins ✨ — Index.html    v0.5.300 — 2026-12-02    (pairs with Code.js v0.4.232)
+  Sequins ✨ — Index.html    v0.5.301 — 2026-12-02    (pairs with Code.js v0.4.233)
   Full history: git log. This header carries the LATEST change only.
 
-  v0.5.300 Night shift Y/N per day, pasted with the volumes. N closes the night
-           lines; Y leaves the standing rules in charge.
+  v0.5.301 The day detail says WHY a SKU could not run, instead of only how
+           many could not.
 -->
 <!DOCTYPE html>
 <html lang="en">
@@ -4436,7 +4436,7 @@ function migrateLineCaps(){
 // The version stamp had drifted six versions behind (v0.5.111 while the file
 // header said v0.5.117) because it was a hand-typed string in the markup. It
 // now comes from APP_VERSION, one place, updated with the header.
-var APP_VERSION='v0.5.300';
+var APP_VERSION='v0.5.301';
 function renderLegend(){
   var v=document.getElementById('legendVersion');
   if(v)v.textContent='Index '+APP_VERSION;
@@ -7429,7 +7429,7 @@ function hpRenderVolumes_(rows){
       +'<td style="text-align:right">'+(run.labor?run.labor.toFixed(0):'\u2014')+'</td>'
       +'<td style="text-align:right;color:'+(unp?'var(--red)':'var(--muted)')+'">'+unp+'</td>'
       +'<td style="text-align:right">'+(flags?('<span style="color:var(--amber)">'+flags+' flag'+(flags===1?'':'s')+'</span>'):'')
-      +' <a href="#" onclick="hpVolDetail_('+i+');return false" style="color:var(--teal);font-size:10px">lines</a></td></tr>';
+      +' <a href="#" onclick="hpVolDetail_('+i+');return false" style="color:var(--teal);font-size:10px">why</a></td></tr>';
     h+='<tr id="hpVolD'+i+'" style="display:none"><td colspan="10" style="background:var(--surface2)">'
       +hpVolLines_(run)+'</td></tr>';
   });
@@ -7464,10 +7464,25 @@ function hpVolDetail_(i){
   el.style.display=(el.style.display==='none')?'':'none';
 }
 
+// Why the engine could not do what was asked, in its own words. Same shape the
+// options table uses, so a flag reads the same wherever you meet it.
+function hpVolFlags_(run){
+  var fl=(typeof hpFlags_==='function')?hpFlags_(run):[];
+  if(!fl.length)return '';
+  var h='<div style="margin-bottom:10px">';
+  fl.forEach(function(f){
+    h+='<div style="margin-bottom:6px;font-size:11px">'
+      +'<b style="color:var(--red)">'+escHtml(f.kind)+'</b> '
+      +'<span style="font-family:var(--mono)">'+escHtml(f.sku)+'</span>'
+      +'<div style="font-size:10px;color:var(--muted);padding-left:14px;line-height:1.5">'+escHtml(f.why||'')+'</div></div>';
+  });
+  return h+'</div>';
+}
 function hpVolLines_(run){
   var by=(run.sum&&run.sum.byLine)||{};
   var ids=Object.keys(by);
-  if(!ids.length)return '<span style="color:var(--muted);font-family:var(--mono);font-size:11px">no line ran</span>';
+  var flags=hpVolFlags_(run);
+  if(!ids.length)return flags+'<span style="color:var(--muted);font-family:var(--mono);font-size:11px">no line ran</span>';
   ids.sort(function(a,b){return by[a].start-by[b].start;});
   var h='<table class="data-table" style="margin:0"><thead><tr><th>Line</th>'
     +'<th style="text-align:right">Start</th><th style="text-align:right">End</th>'
@@ -7482,7 +7497,7 @@ function hpVolLines_(run){
       +'<td style="text-align:right">'+x.seq.length+'</td>'
       +'<td style="font-size:10px;color:var(--muted)">'+escHtml(x.seq.join(' \u2192 '))+'</td></tr>';
   });
-  return h+'</tbody></table>';
+  return flags+h+'</tbody></table>';
 }
 function hpRunDay_(label,day,units,state,cut,pin,excludeLines){
   var pinned=pin||{},pinTot=0;

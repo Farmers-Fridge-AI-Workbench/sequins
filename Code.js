@@ -1,9 +1,9 @@
 /**
- * Sequins ✨ — Code.js    v0.4.232 — 2026-12-02    (pairs with Index.html v0.5.300)
+ * Sequins ✨ — Code.js    v0.4.233 — 2026-12-02    (pairs with Index.html v0.5.301)
  * Full history: git log. This header carries the LATEST change only.
  *
- * v0.4.232 No server change. Paired with Index.html v0.5.300, night shift Y/N
- *          pasted with the day volumes.
+ * v0.4.233 No server change. Paired with Index.html v0.5.301, which shows why
+ *          a SKU could not be placed.
  */
 
 // ─── SHEET IDs ────────────────────────────────────────────────────────────────
