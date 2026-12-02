@@ -1,9 +1,9 @@
 /**
- * Sequins ✨ — Code.js    v0.4.236 — 2026-12-02    (pairs with Index.html v0.5.304)
+ * Sequins ✨ — Code.js    v0.4.237 — 2026-12-02    (pairs with Index.html v0.5.305)
  * Full history: git log. This header carries the LATEST change only.
  *
- * v0.4.236 No server change. Paired with Index.html v0.5.304, which drops the
- *          flag for the Fri-Sat fallback.
+ * v0.4.237 No server change. Paired with Index.html v0.5.305: Forecast Plans sends only
+ *          from Load Holiday Weeks now.
  */
 
 // ─── SHEET IDs ────────────────────────────────────────────────────────────────
@@ -4775,16 +4775,16 @@ function nextPlanVersion_(sheet, weekLabel, day) {
 // ─── FORECAST PLANS, for Holiday Run Rules (v0.4.228) ────────────────────────
 // Cori 2026-12-02: Holiday Run Rules shows Assembly lines, night shift, end time and units per
 // day, and those used to need a PUBLISH, which arms the plan email and writes War Room and
-// Assembly Sequencing 2.0. This is the plan WITHOUT any of that: when an admin has a week open,
-// the page works each day out with the live engine (the same steps as doPublishPlan) and sends
-// it here. One row per slot, same column names as Published Plans where they overlap, plus one
+// Assembly Sequencing 2.0. This is the plan WITHOUT any of that. Two senders, both on purpose:
+// Load Holiday Weeks in Load Demand (Cori only, v0.5.305; the live engine, the same steps as
+// doPublishPlan) and the Holiday Sandbox's day-volumes send. Nothing sends by itself. One row per slot, same column names as Published Plans where they overlap, plus one
 // TOTAL row per day carrying the day's demand units. Each send replaces that date's rows.
 // Dates more than 7 days past are dropped on every write, so the tab stays small.
 // Nothing in Sequins reads it back. It is not a planning record.
 const FORECAST_PLANS_TAB    = 'Forecast Plans';
 // Stamped on rows sent from Holiday Planning's day volumes, so the tab says
-// where a row came from. Nothing reads it to decide anything: the forecast
-// overwrites these the moment it updates, which is what they are for.
+// where a row came from. Nothing reads it to decide anything: Load Holiday
+// Weeks overwrites these when Cori presses it, which is what they are for.
 const PLAN_MODE_HOLIDAY     = 'holiday-volumes';
 const FORECAST_PLANS_HEADER = ['WrittenAt','WrittenBy','Week','Day','Date','Mode','Line','Type','SeqPos','SKU','Qty','StartMin','EndMin'];
 

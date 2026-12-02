@@ -474,10 +474,14 @@ Cori asked for this explicitly ("we should not have to publish it"): Holiday Run
 day's lines, night shift, end time and units, and a publish arms the plan email and writes War Room
 and Assembly Sequencing 2.0.
 
-- `forecastPlanDays_` works out every day of the open week the way `doPublishPlan` does
-  (`runSequencer`, `applyWorkbenchOverrides`, `applyLineBreaks`), borrowing `CURRENT_DAY` and
-  restoring it in a `finally`. `_fpSoon` runs from `renderSequence` and `renderWorkbench`, admins
-  only, debounced 4 s, and sends only days whose plan changed.
+- `forecastPlanDays_(wk)` works out every day of a week the way `doPublishPlan` does
+  (`runSequencer`, `applyWorkbenchOverrides`, `applyLineBreaks`), borrowing `CURRENT_WEEK` and
+  `CURRENT_DAY` and restoring them in a `finally`.
+- **Nothing sends by itself (v0.5.305).** It used to send whenever an admin had a week open, which
+  replaced the Holiday Sandbox rows as soon as anyone looked at Week 52. Cori: "I need for it to sit
+  still". Now the only senders are the Holiday Sandbox and **Load Holiday Weeks** in Load Demand,
+  shown to Cori only (`HOLIDAY_SEND_OWNER`), which sends every loaded day from `HOLIDAY_SEND_FROM`
+  to `HOLIDAY_SEND_TO` (12/21 to 1/3). Her routine: fetch the weeks, then press it.
 - `saveForecastPlans` replaces that date's rows in the `Forecast Plans` tab of the archive: one
   row per slot plus one `TOTAL` row with the day's demand units. Rows older than 7 days are dropped
   on each write. It is not a planning record and nothing in Sequins reads it.

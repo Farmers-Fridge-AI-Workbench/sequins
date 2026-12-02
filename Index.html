@@ -1,9 +1,9 @@
 <!--
-  Sequins ✨ — Index.html    v0.5.304 — 2026-12-02    (pairs with Code.js v0.4.236)
+  Sequins ✨ — Index.html    v0.5.305 — 2026-12-02    (pairs with Code.js v0.4.237)
   Full history: git log. This header carries the LATEST change only.
 
-  v0.5.304 No flag for the Fri-Sat fallback. It is the rule working, and the
-           day detail already shows where each SKU ran.
+  v0.5.305 Forecast Plans no longer sends by itself when an admin opens a week. Load Demand
+           has a Load Holiday Weeks button, for Cori only, that sends 12/21 to 1/3.
 -->
 <!DOCTYPE html>
 <html lang="en">
@@ -818,6 +818,7 @@ select option{background:var(--surface2);color:var(--text);}
           <select class="form-select" id="forecastWeekSel" style="width:200px"><option value="">— loading weeks… —</option></select>
           <button class="btn btn-ghost" onclick="fetchForecastPreview()" id="fetchFcBtn">Fetch week</button>
           <button class="btn btn-teal" onclick="loadAllForecastWeeks()" id="loadAllBtn">⚡ Load all weeks</button>
+          <button class="btn btn-ghost" onclick="loadHolidayWeeks()" id="loadHolidayBtn" style="display:none">Load Holiday Weeks</button>
         </div>
         <div id="fcStatus"></div><div id="fcPreview"></div>
         <div id="fcPublishRow" style="display:none;margin-top:12px"><button class="btn btn-green" onclick="publishForecastWeek()" style="font-size:13px;padding:9px 24px">📥 Load to Workbench</button></div>
@@ -3345,18 +3346,23 @@ function planReadErrorHtml_(msg,wk,day){
     +'<button class="btn btn-sm" style="margin-top:14px" onclick="retryPlanLoad(\''+String(wk).replace(/'/g,"\\'")+'\',\''+String(day).replace(/'/g,"\\'")+'\')">↻ Retry</button>'
     +'</div>';
 }
-// ─── FORECAST PLANS, for Holiday Run Rules (v0.5.296) ───────────────────────
+// ─── FORECAST PLANS, for Holiday Run Rules (v0.5.296, button v0.5.305) ──────
 // Cori 2026-12-02: Holiday Run Rules needs each day's lines, night shift, end time and units
-// without a publish (a publish arms the plan email and writes War Room). When an admin has a
-// week open, every day of it is worked out the way doPublishPlan does it (runSequencer, then
-// overrides, then breaks) and sent to saveForecastPlans. CURRENT_DAY is borrowed for each day
-// and put back in a finally, because the live engine and its helpers read it. Debounced, and
-// only days whose plan changed since the last send go. Admins only: the server re-checks.
-var _fpSent={},_fpTimer=null;
-function forecastPlanDays_(){
-  var wk=CURRENT_WEEK,keep=CURRENT_DAY,out=[];
+// without a publish (a publish arms the plan email and writes War Room). Each day is worked out
+// the way doPublishPlan does it (runSequencer, then overrides, then breaks) and sent to
+// saveForecastPlans. CURRENT_WEEK and CURRENT_DAY are borrowed and put back in a finally,
+// because the live engine and its helpers read them.
+//
+// v0.5.305: it used to send by itself whenever an admin had a week open, which replaced the
+// Holiday Sandbox rows the moment anyone LOOKED at Week 52. Cori: "I need for it to sit still".
+// Now only Load Holiday Weeks sends, and only Cori sees it: "Can you give just me a button? In
+// the Load Demand - 'Load Holiday Weeks' to press after I fetch the weeks?"
+var HOLIDAY_SEND_FROM='2026-12-21',HOLIDAY_SEND_TO='2027-01-03',HOLIDAY_SEND_OWNER='cori.blackburn@farmersfridge.com';
+function forecastPlanDays_(wk){
+  var keepW=CURRENT_WEEK,keepD=CURRENT_DAY,out=[];
   if(!wk)return out;
   try{
+    CURRENT_WEEK=wk;
     getDays(wk).forEach(function(d){
       var dd=STATE.demand[wk]&&STATE.demand[wk][d];if(!dd||!dd.date)return;
       CURRENT_DAY=d;
@@ -3370,24 +3376,33 @@ function forecastPlanDays_(){
       var units=(r.jobs||[]).reduce(function(t,j){return t+(Number(j.qty)||0);},0);
       out.push({date:dd.date,week:wk,day:d,mode:dd.mode||'',units:units,slots:slots});
     });
-  }finally{CURRENT_DAY=keep;}
+  }finally{CURRENT_WEEK=keepW;CURRENT_DAY=keepD;}
   return out;
 }
-function _fpSoon(){
-  if(!CURRENT_USER||!CURRENT_USER.isAdmin||!CURRENT_WEEK)return;
-  clearTimeout(_fpTimer);
-  _fpTimer=setTimeout(_fpSend,4000);
+function holidayBtnShow_(){
+  var b=document.getElementById('loadHolidayBtn');if(!b)return;
+  var me=window._realUser||CURRENT_USER;
+  b.style.display=(me&&String(me.email||'').toLowerCase()===HOLIDAY_SEND_OWNER)?'':'none';
 }
-function _fpSend(){
-  var days;
-  try{days=forecastPlanDays_();}catch(e){console.warn('Forecast plans not sent: '+((e&&e.message)||e));return;}
-  var fresh=days.filter(function(d){return _fpSent[d.date]!==JSON.stringify(d);});
-  if(!fresh.length)return;
+function loadHolidayWeeks(){
+  var btn=document.getElementById('loadHolidayBtn'),el=document.getElementById('fcStatus');
+  var days=[];
+  try{
+    getWeeks().forEach(function(wk){
+      forecastPlanDays_(wk).forEach(function(d){if(d.date>=HOLIDAY_SEND_FROM&&d.date<=HOLIDAY_SEND_TO)days.push(d);});
+    });
+  }catch(e){el.innerHTML='<div class="status-bar status-err">Load Holiday Weeks failed: '+escHtml((e&&e.message)||e)+'</div>';return;}
+  if(!days.length){el.innerHTML='<div class="status-bar status-err">No holiday days loaded (12/21 to 1/3). Fetch the weeks first.</div>';return;}
+  btn.disabled=true;btn.textContent='Loading holiday weeks...';
   google.script.run.withSuccessHandler(function(res){
-    if(res&&res.ok)fresh.forEach(function(d){_fpSent[d.date]=JSON.stringify(d);});
-  }).withFailureHandler(function(e){console.warn('Forecast plans not sent: '+((e&&e.message)||e));}).saveForecastPlans(fresh);
+    btn.disabled=false;btn.textContent='Load Holiday Weeks';
+    el.innerHTML='<div class="status-bar status-ok">Sent '+((res&&res.wrote)||0)+' holiday days to Holiday Run Rules. Hit Refresh Sequins there.</div>';
+  }).withFailureHandler(function(e){
+    btn.disabled=false;btn.textContent='Load Holiday Weeks';
+    el.innerHTML='<div class="status-bar status-err">Load Holiday Weeks did not save: '+escHtml((e&&e.message)||e)+'</div>';
+  }).saveForecastPlans(days);
 }
-function renderSequence(){try{_fpSoon();}catch(e){}
+function renderSequence(){
   var weeks=getWeeks(),hasDemand=weeks.length>0;
   document.getElementById('seqNoData').style.display=hasDemand?'none':'';
   document.getElementById('seqContent').style.display=hasDemand?'':'none';
@@ -3456,7 +3471,7 @@ function renderSequence(){try{_fpSoon();}catch(e){}
 function setWeek(w){CURRENT_WEEK=w;CURRENT_DAY=getDays(w)[0]||null;renderSequence();renderWorkbench();}
 function setDay(d){CURRENT_DAY=d;renderSequence();renderWorkbench();}
 
-function renderWorkbench(){try{_fpSoon();}catch(e){}
+function renderWorkbench(){
   var weeks=getWeeks(),hasDemand=weeks.length>0;
   document.getElementById('wbNoData').style.display=hasDemand?'none':'';
   document.getElementById('wbContent').style.display=hasDemand?'':'none';
@@ -3595,7 +3610,7 @@ function runDemandMigration(){
   }).withFailureHandler(fail).migrateDemandToSheet();
 }
 function clearDemandDayUI(weekLabel,day){var dd=STATE.demand[weekLabel]&&STATE.demand[weekLabel][day];var dateStr=dd&&dd.date?new Date(dd.date+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):day;if(!confirm('Clear '+weekLabel+' — '+day+' ('+dateStr+')?\n\nThis removes this one day\'s loaded demand from the Demand Store sheet. That sheet is the only copy Sequins keeps - it is not archived anywhere else - and this cannot be undone.'))return;google.script.run.withSuccessHandler(function(){if(STATE.demand[weekLabel])delete STATE.demand[weekLabel][day];renderLoadedDemand();renderSequence();renderWorkbench();}).withFailureHandler(function(err){alert('Failed to clear: '+err.message);}).clearDemandDay(weekLabel,day);}
-function loadForecastWeeks(){google.script.run.withSuccessHandler(function(weeks){var sel=document.getElementById('forecastWeekSel');sel.innerHTML=weeks.length?weeks.map(function(w){return'<option value="'+w.label+'">'+w.label+'</option>';}).join(''):'<option value="">— no weeks found —</option>';}).withFailureHandler(function(){document.getElementById('forecastWeekSel').innerHTML='<option value="">— error —</option>';}).fetchForecastWeeks();}
+function loadForecastWeeks(){holidayBtnShow_();google.script.run.withSuccessHandler(function(weeks){var sel=document.getElementById('forecastWeekSel');sel.innerHTML=weeks.length?weeks.map(function(w){return'<option value="'+w.label+'">'+w.label+'</option>';}).join(''):'<option value="">— no weeks found —</option>';}).withFailureHandler(function(){document.getElementById('forecastWeekSel').innerHTML='<option value="">— error —</option>';}).fetchForecastWeeks();}
 function fetchForecastPreview(){var weekLabel=document.getElementById('forecastWeekSel').value;if(!weekLabel)return;var btn=document.getElementById('fetchFcBtn');btn.disabled=true;btn.innerHTML='<span class="spinner"></span>Fetching…';document.getElementById('fcPreview').innerHTML='';document.getElementById('fcPublishRow').style.display='none';google.script.run.withSuccessHandler(function(data){btn.disabled=false;btn.textContent='Fetch week';_pendingForecast=data;renderForecastPreview(data);document.getElementById('fcPublishRow').style.display='';document.getElementById('fcStatus').innerHTML='';}).withFailureHandler(function(err){btn.disabled=false;btn.textContent='Fetch week';document.getElementById('fcStatus').innerHTML='<div class="status status-err">'+err.message+'</div>';}).fetchForecastWeekData(weekLabel);}
 function renderForecastPreview(data){var skuData=data.skuData,dates=data.dates,weekLabel=data.weekLabel;var days=DAYS_ORDER.filter(function(d){return !!skuData[d];});var skuSet={};days.forEach(function(d){Object.keys(skuData[d]).forEach(function(s){skuSet[s]=true;});});var allSkus=Object.keys(skuSet).sort(),totals={};days.forEach(function(d){totals[d]=Object.keys(skuData[d]).reduce(function(s,k){return s+skuData[d][k];},0);});var html='<div class="preview-wrap"><table class="preview-table"><thead><tr><th>SKU</th>'+days.map(function(d){return'<th>'+DAY_SHORT[d]+'<br><span style="font-size:9px;opacity:.6;font-weight:400">'+(dates[d]?new Date(dates[d]+'T12:00:00').toLocaleDateString('en-US',{month:'numeric',day:'numeric'}):'—')+'</span></th>';}).join('')+'</tr></thead><tbody>';allSkus.forEach(function(sku){html+='<tr><td>'+sku+'</td>'+days.map(function(d){return'<td>'+fmtUnits(skuData[d][sku]||0)+'</td>';}).join('')+'</tr>';});html+='<tr class="total-row"><td>Total</td>'+days.map(function(d){return'<td>'+fmtUnits(Math.round(totals[d]))+'</td>';}).join('')+'</tr></tbody></table></div><div style="font-size:10px;font-family:var(--mono);color:var(--muted);margin-top:8px">'+allSkus.length+' SKUs · '+days.length+' days · <strong style="color:var(--amber)">'+weekLabel+' · forecast</strong></div>';document.getElementById('fcPreview').innerHTML=html;}
 function publishForecastWeek(){if(!_pendingForecast)return;var btn=document.querySelector('#fcPublishRow button');btn.disabled=true;btn.innerHTML='<span class="spinner"></span>Publishing…';var skuData=_pendingForecast.skuData,dates=_pendingForecast.dates,weekLabel=_pendingForecast.weekLabel;google.script.run.withSuccessHandler(function(result){btn.disabled=false;btn.innerHTML='📥 Load to Workbench';if(!STATE.demand[weekLabel])STATE.demand[weekLabel]={};Object.keys(skuData).forEach(function(day){STATE.demand[weekLabel][day]={skus:skuData[day],mode:'forecast',date:dates[day]||'',publishedBy:(CURRENT_USER&&CURRENT_USER.email)||'',publishedAt:new Date().toISOString()};});if(!CURRENT_WEEK)CURRENT_WEEK=weekLabel;document.getElementById('fcPreview').innerHTML='<div class="status status-ok">✓ Loaded '+result.daysLoaded+' days for '+weekLabel+' to Workbench</div>';document.getElementById('fcPublishRow').style.display='none';_pendingForecast=null;renderLoadedDemand();renderSequence();}).withFailureHandler(function(err){btn.disabled=false;btn.innerHTML='📥 Load to Workbench';document.getElementById('fcStatus').innerHTML='<div class="status status-err">'+err.message+'</div>';}).publishForecastWeek(weekLabel,skuData,dates);}
@@ -4464,7 +4479,7 @@ function migrateLineCaps(){
 // The version stamp had drifted six versions behind (v0.5.111 while the file
 // header said v0.5.117) because it was a hand-typed string in the markup. It
 // now comes from APP_VERSION, one place, updated with the header.
-var APP_VERSION='v0.5.304';
+var APP_VERSION='v0.5.305';
 function renderLegend(){
   var v=document.getElementById('legendVersion');
   if(v)v.textContent='Index '+APP_VERSION;
