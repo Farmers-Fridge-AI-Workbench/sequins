@@ -145,6 +145,23 @@ Sequins web app UI — those are fine for error surfacing.
 - Night shift runs the restricted SKU list only
 - No night shift Fridays or Saturdays
 
+**Night off on a day that normally has it, settled 2026-12-02 by Cori:**
+
+- A SKU whose SKU Library Lines column pins it to night lines Sun-Thu falls back
+  to its **Fri-Sat list** on any day the night shift does not run. That list
+  exists for the two days that never have a night shift, so a day chosen dark at
+  night borrows the same answer rather than getting a second rule.
+- Narrow on purpose. It fires only when the Sun-Thu list has NOTHING in that
+  day's run, so a SKU that can still run where it is told to is never moved,
+  and only when a Fri-Sat list someone wrote already exists. It never invents a
+  line.
+- The day detail says which SKUs moved and where, in amber. A SKU running
+  somewhere its library does not name has to be visible even when it is right,
+  same principle as a blank UPM.
+- Found because 12/23/2026 stranded 7 SKUs on 14,546 units and the reason read
+  'no eligible admissible lines', which is the engine talking to itself. It now
+  names the lines.
+
 **Holidays — settled 2026-10-02 by Cori:**
 
 - **We close.** Thanksgiving, Christmas and New Year are real closures, not
