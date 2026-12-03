@@ -1,9 +1,9 @@
 /**
- * Sequins ✨ — Code.js    v0.4.237 — 2026-12-02    (pairs with Index.html v0.5.305)
+ * Sequins ✨ — Code.js    v0.4.238 — 2026-12-03    (pairs with Index.html v0.5.306)
  * Full history: git log. This header carries the LATEST change only.
  *
- * v0.4.237 No server change. Paired with Index.html v0.5.305: Forecast Plans sends only
- *          from Load Holiday Weeks now.
+ * v0.4.238 setDayNightOff - night shift off for one day, stored beside floatingTeam
+ *          in that day's breakOverrides.
  */
 
 // ─── SHEET IDs ────────────────────────────────────────────────────────────────
@@ -3930,6 +3930,26 @@ function setDayFloatingTeam(weekLabel, day, val) {
   overrides[weekLabel][day].floatingTeam = !!val;
   stateStorePut_('breakOverrides', weekLabel, day, overrides[weekLabel][day]);
   writeAuditLog_(user.email, 'set_floating_team', weekLabel, day, String(!!val));
+  return { ok: true };
+}
+
+// Night shift off for ONE day. Assembly decides this per date now, which is new:
+// Line Config's day boxes are the recurring weekly pattern, and a scenario is a
+// what-if you have to select. Neither says "we are not running night on the 23rd".
+//
+// Rides the breakOverrides section rather than taking a fifth [week][day] one.
+// That section already holds floatingTeam, which is not a break override either:
+// it is the day's staffing settings. Script Properties is near quota and every
+// new date-keyed section is another migration to carry.
+function setDayNightOff(weekLabel, day, val) {
+  const user = getCurrentUser();
+  if (!user.isAdmin && !user.canEditRules) throw new Error('Not authorized');
+  const overrides = stateStoreGet_('breakOverrides');
+  if (!overrides[weekLabel]) overrides[weekLabel] = {};
+  if (!overrides[weekLabel][day]) overrides[weekLabel][day] = { lines: {} };
+  overrides[weekLabel][day].nightOff = !!val;
+  stateStorePut_('breakOverrides', weekLabel, day, overrides[weekLabel][day]);
+  writeAuditLog_(user.email, 'set_night_off', weekLabel, day, String(!!val));
   return { ok: true };
 }
 

@@ -1,9 +1,9 @@
 <!--
-  Sequins ✨ — Index.html    v0.5.305 — 2026-12-02    (pairs with Code.js v0.4.237)
+  Sequins ✨ — Index.html    v0.5.306 — 2026-12-03    (pairs with Code.js v0.4.238)
   Full history: git log. This header carries the LATEST change only.
 
-  v0.5.305 Forecast Plans no longer sends by itself when an admin opens a week. Load Demand
-           has a Load Holiday Weeks button, for Cori only, that sends 12/21 to 1/3.
+  v0.5.306 Night shift on/off per day, on the Workbench and Line Sequence day bar.
+           Its work redistributes onto the remaining lines.
 -->
 <!DOCTYPE html>
 <html lang="en">
@@ -466,7 +466,7 @@ select option{background:var(--surface2);color:var(--text);}
         <div class="empty-sub" id="seqNoDataSub">Go to Admin → Load Demand to get started</div>
       </div>
       <div id="seqContent" style="display:none">
-        <div class="card" style="padding:12px 18px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap"><div class="day-strip" id="seqDayStrip" style="flex:1"></div><div id="seqFloatingTeam"></div><button class="btn btn-sm" id="seqResequenceBtn" onclick="forceResequence()" title="Recompute the sequence from current demand/rules">🔄 Re-sequence</button></div>
+        <div class="card" style="padding:12px 18px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap"><div class="day-strip" id="seqDayStrip" style="flex:1"></div><div id="seqNightOff"></div><div id="seqFloatingTeam"></div><button class="btn btn-sm" id="seqResequenceBtn" onclick="forceResequence()" title="Recompute the sequence from current demand/rules">🔄 Re-sequence</button></div>
         <div class="card" style="padding:10px 18px;display:flex;align-items:center;gap:8px;flex-wrap:wrap"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap" id="seqScenarioBar"></div><span id="seqFinishBy" style="display:inline-flex;align-items:center;gap:6px;margin-left:auto"></span></div>
         <div class="kpi-row">
           <div class="kpi"><div class="kpi-val teal" id="k-skus">—</div><div class="kpi-lbl">SKUs</div></div>
@@ -521,7 +521,7 @@ select option{background:var(--surface2);color:var(--text);}
         <div class="empty-sub">Go to Admin → Load Demand to get started</div>
       </div>
       <div id="wbContent" style="display:none">
-        <div class="card" style="padding:12px 18px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap"><div class="day-strip" id="wbDayStrip" style="flex:1"></div><div id="wbFloatingTeam"></div><button class="btn btn-sm" id="wbResequenceBtn" onclick="forceResequence()" title="Recompute the sequence from current demand/rules">🔄 Re-sequence</button></div>
+        <div class="card" style="padding:12px 18px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap"><div class="day-strip" id="wbDayStrip" style="flex:1"></div><div id="wbNightOff"></div><div id="wbFloatingTeam"></div><button class="btn btn-sm" id="wbResequenceBtn" onclick="forceResequence()" title="Recompute the sequence from current demand/rules">🔄 Re-sequence</button></div>
         <div class="card" style="padding:10px 18px;display:flex;align-items:center;gap:8px;flex-wrap:wrap"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap" id="wbScenarioBar"></div><span id="wbFinishBy" style="display:inline-flex;align-items:center;gap:6px;margin-left:auto"></span></div>
         <div class="card" style="padding-bottom:0">
           <div class="card-title metrics-toggle-row" onclick="toggleMetrics()" style="margin-bottom:0;padding-bottom:12px">Per-Line Summary <span class="metrics-arrow" id="wbMetricsArrow">▾</span></div>
@@ -1634,7 +1634,16 @@ function runSequencer(ctx){
   // (and lazily initialises) STATE.scenarios off CURRENT_WEEK/CURRENT_DAY.
   var excluded;
   if(ctx){excluded=ctx.excludedLines||[];}
-  else{var activeScenario=getActiveScenario();excluded=(activeScenario&&activeScenario.excludedLines)||[];}
+  else{
+    var activeScenario=getActiveScenario();
+    excluded=(activeScenario&&activeScenario.excludedLines)||[];
+    // v0.5.306 - night shift off for this one day. Nothing else is needed to
+    // redistribute the work: the night lines leave the run here, hasNightLines
+    // below is computed from what is LEFT, so a night-flagged SKU falls back to
+    // its normal pool and a SKU pinned to night lines falls back to its Fri-Sat
+    // list. Both already existed; this only removes the lines.
+    if(dayNightOff_(week,day))excluded=excluded.concat(nightLineIds_(lineCfg));
+  }
   if(!week||!day)return null;
   var dayData=demand&&demand[week]&&demand[week][day];
   if(!dayData)return null;
@@ -2797,6 +2806,25 @@ function applyWorkbenchOverrides(lineState,unplacedJobs){
 // Rules), not derived from a specific labor requirement, since Illinois
 // itself only mandates a 20-min meal break for 7.5+ hour shifts — the
 // company's 30+15 convention already exceeds that floor.
+// Night lines by capability, never by id, same as everywhere else. A new night
+// line works here without anybody remembering this function.
+function nightLineIds_(cfg){
+  var out=[];
+  (cfg||STATE.lineConfig||DEFAULT_LINE_CONFIG||[]).forEach(function(l){ if(l&&!isDayLine_(l))out.push(l.id); });
+  return out;
+}
+// Does this day have a night shift to turn off in the first place? Friday and
+// Saturday never do, so the control has nothing to say there.
+function dayHasNightLines_(cfg,day){
+  var d=DAY_SHORT[day];
+  return (cfg||STATE.lineConfig||DEFAULT_LINE_CONFIG||[]).some(function(l){
+    return l&&!isDayLine_(l)&&l.days&&l.days[d];
+  });
+}
+function dayNightOff_(week,day){
+  var d=(STATE.breakOverrides&&STATE.breakOverrides[week]&&STATE.breakOverrides[week][day])||{};
+  return !!d.nightOff;
+}
 function getBreakOverridesForDay(){
   return (STATE.breakOverrides&&STATE.breakOverrides[CURRENT_WEEK]&&STATE.breakOverrides[CURRENT_WEEK][CURRENT_DAY])||{};
 }
@@ -2949,6 +2977,37 @@ function updateFloatingTeam(val){
     STATE.breakOverrides[CURRENT_WEEK][CURRENT_DAY].floatingTeam=val;
     renderWorkbench();renderFloatingTeamControl('wbFloatingTeam');
   }).withFailureHandler(function(err){alert('Failed to save floating team setting: '+err.message);}).setDayFloatingTeam(CURRENT_WEEK,CURRENT_DAY,val);
+}
+function updateNightOff(val){
+  if(!CURRENT_WEEK||!CURRENT_DAY)return;
+  google.script.run.withSuccessHandler(function(){
+    if(!STATE.breakOverrides)STATE.breakOverrides={};
+    if(!STATE.breakOverrides[CURRENT_WEEK])STATE.breakOverrides[CURRENT_WEEK]={};
+    if(!STATE.breakOverrides[CURRENT_WEEK][CURRENT_DAY])STATE.breakOverrides[CURRENT_WEEK][CURRENT_DAY]={lines:{}};
+    STATE.breakOverrides[CURRENT_WEEK][CURRENT_DAY].nightOff=val;
+    // Both views, because the two bars are the same day seen twice and a planner
+    // who flips this in Workbench then opens Line Sequence must not find the old
+    // plan sitting there looking authoritative.
+    renderWorkbench();renderSequence();
+    renderNightShiftControl('wbNightOff');renderNightShiftControl('seqNightOff');
+  }).withFailureHandler(function(err){alert('Failed to save night shift setting: '+err.message);}).setDayNightOff(CURRENT_WEEK,CURRENT_DAY,val);
+}
+function renderNightShiftControl(containerId){
+  var el=document.getElementById(containerId);if(!el)return;
+  if(!CURRENT_WEEK||!CURRENT_DAY){el.innerHTML='';return;}
+  var cfg=STATE.lineConfig||DEFAULT_LINE_CONFIG;
+  // No night shift scheduled this weekday, so there is nothing to turn off and a
+  // control reading 'Night shift: ON' would be a lie.
+  if(!dayHasNightLines_(cfg,CURRENT_DAY)){el.innerHTML='';return;}
+  var off=dayNightOff_(CURRENT_WEEK,CURRENT_DAY),canEdit=!!window._canEditRules;
+  if(canEdit&&containerId==='wbNightOff'){
+    el.innerHTML='<button class="btn btn-sm" onclick="updateNightOff('+(off?'false':'true')+')" '
+      +'style="font-family:var(--mono);font-size:12px;'+(off?'color:var(--amber);border-color:var(--amber)':'')+'" '
+      +'title="'+(off?'Night shift is off for this day. Click to run it.':'Night shift runs this day. Click to turn it off and move its work onto the remaining lines.')+'">'
+      +'Night shift: '+(off?'OFF':'ON')+'</button>';
+  } else {
+    el.innerHTML=off?'<span style="font-family:var(--mono);font-size:13px;color:var(--amber)">Night shift off today</span>':'';
+  }
 }
 function renderFloatingTeamControl(containerId){
   var el=document.getElementById(containerId);if(!el)return;
@@ -3414,7 +3473,7 @@ function renderSequence(){
   document.getElementById('seqCurfewBanner').innerHTML='';
   CURFEW_MIN=null;
   if(!hasDemand)return;
-  renderDayStrip('seqDayStrip');renderWeekDropdowns();renderFloatingTeamControl('seqFloatingTeam');
+  renderDayStrip('seqDayStrip');renderWeekDropdowns();renderFloatingTeamControl('seqFloatingTeam');renderNightShiftControl('seqNightOff');
   var days=getDays(CURRENT_WEEK);if(!CURRENT_DAY||days.indexOf(CURRENT_DAY)===-1)CURRENT_DAY=days[0];
   if(!planCached_(CURRENT_WEEK,CURRENT_DAY))ensurePlanLoaded(CURRENT_WEEK,CURRENT_DAY,_afterPlanLoad); // fetch from archive, re-render when it lands
   var dayData=STATE.demand[CURRENT_WEEK]&&STATE.demand[CURRENT_WEEK][CURRENT_DAY],mb=document.getElementById('seqModeBadge');
@@ -3483,7 +3542,7 @@ function renderWorkbench(){
   var _fbs=document.getElementById('wbFinishBySummary');if(_fbs)_fbs.innerHTML='';
   CURFEW_MIN=null;
   if(!hasDemand)return;
-  renderDayStrip('wbDayStrip');renderWeekDropdowns();renderFloatingTeamControl('wbFloatingTeam');
+  renderDayStrip('wbDayStrip');renderWeekDropdowns();renderFloatingTeamControl('wbFloatingTeam');renderNightShiftControl('wbNightOff');
   renderScenarioBar('wbScenarioBar');renderFinishByControl('wbFinishBy');
   var days=getDays(CURRENT_WEEK);if(!CURRENT_DAY||days.indexOf(CURRENT_DAY)===-1)CURRENT_DAY=days[0];
   if(!planCached_(CURRENT_WEEK,CURRENT_DAY))ensurePlanLoaded(CURRENT_WEEK,CURRENT_DAY,_afterPlanLoad);
@@ -4479,7 +4538,7 @@ function migrateLineCaps(){
 // The version stamp had drifted six versions behind (v0.5.111 while the file
 // header said v0.5.117) because it was a hand-typed string in the markup. It
 // now comes from APP_VERSION, one place, updated with the header.
-var APP_VERSION='v0.5.305';
+var APP_VERSION='v0.5.306';
 function renderLegend(){
   var v=document.getElementById('legendVersion');
   if(v)v.textContent='Index '+APP_VERSION;
@@ -7282,13 +7341,7 @@ var HP_TRAIL_SKU='CHOCOLATE_TRAIL_MIX';
 
 // Night lines by capability, never by id. Same rule as everywhere else: a new
 // night line should work here without anybody remembering this function.
-function hpNightLineIds_(){
-  var cfg=(STATE.lineConfig||DEFAULT_LINE_CONFIG||{});
-  var lines=cfg.lines||cfg||[];
-  var out=[];
-  (lines.length?lines:[]).forEach(function(l){ if(l&&!isDayLine_(l))out.push(l.id); });
-  return out;
-}
+function hpNightLineIds_(){return nightLineIds_(STATE.lineConfig||DEFAULT_LINE_CONFIG);}
 
 // Every loaded day, by its own stored date. Built from the demand store rather
 // than from the Compiled Forecast so it matches what the engine can actually
