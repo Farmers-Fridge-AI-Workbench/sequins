@@ -1,9 +1,9 @@
 <!--
-  Sequins ✨ — Index.html    v0.5.306 — 2026-12-03    (pairs with Code.js v0.4.238)
+  Sequins ✨ — Index.html    v0.5.307 — 2026-12-03    (pairs with Code.js v0.4.239)
   Full history: git log. This header carries the LATEST change only.
 
-  v0.5.306 Night shift on/off per day, on the Workbench and Line Sequence day bar.
-           Its work redistributes onto the remaining lines.
+  v0.5.307 The night shift button answers the click instead of the server, so it
+           no longer looks dead for a round trip.
 -->
 <!DOCTYPE html>
 <html lang="en">
@@ -2978,19 +2978,46 @@ function updateFloatingTeam(val){
     renderWorkbench();renderFloatingTeamControl('wbFloatingTeam');
   }).withFailureHandler(function(err){alert('Failed to save floating team setting: '+err.message);}).setDayFloatingTeam(CURRENT_WEEK,CURRENT_DAY,val);
 }
+// v0.5.307 - the button has to answer the click, not the server.
+//
+// v0.5.306 did every bit of its UI work inside withSuccessHandler, so for the
+// length of a round trip the button sat there unchanged and the plan below it
+// did not move. Cori: "I had to press the button like 2-3-4 times to get it to
+// do the thing." It had worked on the first press every time. The checkbox
+// beside it never had this problem only because the browser ticks a checkbox
+// itself, with no help from us.
+//
+// So: redraw first, save second, and put it back if the save fails. The repeats
+// were harmless (every press sent the same value, because the button had not
+// re-rendered to carry the opposite one) but a control that ignores you is a
+// control nobody trusts.
+var _nightOffBusy=false;
 function updateNightOff(val){
-  if(!CURRENT_WEEK||!CURRENT_DAY)return;
+  if(!CURRENT_WEEK||!CURRENT_DAY||_nightOffBusy)return;
+  _nightOffBusy=true;
+  // Pinned now: a poll or a day change mid-flight must not land this on a
+  // different day than the one that was clicked.
+  var week=CURRENT_WEEK,day=CURRENT_DAY;
+  if(!STATE.breakOverrides)STATE.breakOverrides={};
+  if(!STATE.breakOverrides[week])STATE.breakOverrides[week]={};
+  if(!STATE.breakOverrides[week][day])STATE.breakOverrides[week][day]={lines:{}};
+  var prev=!!STATE.breakOverrides[week][day].nightOff;
+  STATE.breakOverrides[week][day].nightOff=val;
+  // Both views, because the two bars are the same day seen twice and a planner
+  // who flips this in Workbench then opens Line Sequence must not find the old
+  // plan sitting there looking authoritative.
+  renderWorkbench();renderSequence();
   google.script.run.withSuccessHandler(function(){
-    if(!STATE.breakOverrides)STATE.breakOverrides={};
-    if(!STATE.breakOverrides[CURRENT_WEEK])STATE.breakOverrides[CURRENT_WEEK]={};
-    if(!STATE.breakOverrides[CURRENT_WEEK][CURRENT_DAY])STATE.breakOverrides[CURRENT_WEEK][CURRENT_DAY]={lines:{}};
-    STATE.breakOverrides[CURRENT_WEEK][CURRENT_DAY].nightOff=val;
-    // Both views, because the two bars are the same day seen twice and a planner
-    // who flips this in Workbench then opens Line Sequence must not find the old
-    // plan sitting there looking authoritative.
-    renderWorkbench();renderSequence();
+    _nightOffBusy=false;
     renderNightShiftControl('wbNightOff');renderNightShiftControl('seqNightOff');
-  }).withFailureHandler(function(err){alert('Failed to save night shift setting: '+err.message);}).setDayNightOff(CURRENT_WEEK,CURRENT_DAY,val);
+  }).withFailureHandler(function(err){
+    _nightOffBusy=false;
+    // The screen showed a plan that was never saved. Put the real one back
+    // rather than leaving her looking at a lie.
+    STATE.breakOverrides[week][day].nightOff=prev;
+    renderWorkbench();renderSequence();
+    alert('Failed to save night shift setting: '+err.message);
+  }).setDayNightOff(week,day,val);
 }
 function renderNightShiftControl(containerId){
   var el=document.getElementById(containerId);if(!el)return;
@@ -3001,10 +3028,10 @@ function renderNightShiftControl(containerId){
   if(!dayHasNightLines_(cfg,CURRENT_DAY)){el.innerHTML='';return;}
   var off=dayNightOff_(CURRENT_WEEK,CURRENT_DAY),canEdit=!!window._canEditRules;
   if(canEdit&&containerId==='wbNightOff'){
-    el.innerHTML='<button class="btn btn-sm" onclick="updateNightOff('+(off?'false':'true')+')" '
-      +'style="font-family:var(--mono);font-size:12px;'+(off?'color:var(--amber);border-color:var(--amber)':'')+'" '
+    el.innerHTML='<button class="btn btn-sm" onclick="updateNightOff('+(off?'false':'true')+')"'+(_nightOffBusy?' disabled':'')+' '
+      +'style="font-family:var(--mono);font-size:12px;'+(off?'color:var(--amber);border-color:var(--amber)':'')+(_nightOffBusy?';opacity:.6':'')+'" '
       +'title="'+(off?'Night shift is off for this day. Click to run it.':'Night shift runs this day. Click to turn it off and move its work onto the remaining lines.')+'">'
-      +'Night shift: '+(off?'OFF':'ON')+'</button>';
+      +'Night shift: '+(off?'OFF':'ON')+(_nightOffBusy?' \u00b7 saving':'')+'</button>';
   } else {
     el.innerHTML=off?'<span style="font-family:var(--mono);font-size:13px;color:var(--amber)">Night shift off today</span>':'';
   }
@@ -4538,7 +4565,7 @@ function migrateLineCaps(){
 // The version stamp had drifted six versions behind (v0.5.111 while the file
 // header said v0.5.117) because it was a hand-typed string in the markup. It
 // now comes from APP_VERSION, one place, updated with the header.
-var APP_VERSION='v0.5.306';
+var APP_VERSION='v0.5.307';
 function renderLegend(){
   var v=document.getElementById('legendVersion');
   if(v)v.textContent='Index '+APP_VERSION;

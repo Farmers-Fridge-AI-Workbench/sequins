@@ -1,9 +1,9 @@
 /**
- * Sequins ✨ — Code.js    v0.4.238 — 2026-12-03    (pairs with Index.html v0.5.306)
+ * Sequins ✨ — Code.js    v0.4.239 — 2026-12-03    (pairs with Index.html v0.5.307)
  * Full history: git log. This header carries the LATEST change only.
  *
- * v0.4.238 setDayNightOff - night shift off for one day, stored beside floatingTeam
- *          in that day's breakOverrides.
+ * v0.4.239 No server change. Paired with Index.html v0.5.307, the night shift button
+ *          redrawing on click.
  */
 
 // ─── SHEET IDs ────────────────────────────────────────────────────────────────
